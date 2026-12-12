@@ -32,6 +32,7 @@ TESTS := $(B)/test_ingot_rans $(B)/test_ingot_codec $(B)/test_ingot_container $(
          $(B)/test_ingot_quant $(B)/test_ingot_stream $(B)/test_ingot_kquant \
          $(B)/test_ingot_predict $(B)/test_ingot_predict_O0 $(B)/test_ingot_match \
          $(B)/test_ingot_match_O0 $(B)/test_ingot_roles $(B)/test_ingot_header \
+         $(B)/test_ingot_match_search \
          $(B)/test_ingot_parallel $(B)/test_ingot_sha256 $(B)/test_ingot_sha256_portable \
          $(B)/test_ingot_cuda_reference
 
@@ -244,6 +245,7 @@ test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_i
 	./$(B)/test_ingot_match_O0 contexts
 	./$(B)/test_ingot_roles
 	./$(B)/test_ingot_header
+	./$(B)/test_ingot_match_search
 	./$(B)/test_ingot_sha256
 	./$(B)/test_ingot_sha256_portable
 	./$(B)/test_ingot_parallel
