@@ -8,7 +8,7 @@
  *   ingot verify [opts] SRC [ORIG]    decode without writing; every hash + the sha256 (+ ORIG)
  *   ingot info SRC | st-ls HEADER | st-wrap NAME DTYPE AxB NBYTES
  *   opts: -j N, --base PATH (repeatable), --base-sha256 HEX, --check-base, --self-check, --measure,
- *         --policy auto|plain|delta, --no-predict, --max-version 3|4, --refs PATH (repeatable),
+ *         --policy auto|plain|delta, --no-predict, --max-version 3..6, --refs PATH (repeatable),
  *         --pool-layers LIST, --candidates N, --tensor-log FILE, -q
  *
  * @status Active
@@ -130,7 +130,7 @@ static int parse_options(int argc, char **argv, cli_options *o) {
                 return -1;
         } else if (!strcmp(a, "--max-version") && has_value) {
             o->max_version = atoi(argv[++i]);
-            if (o->max_version != 3 && o->max_version != 4 && o->max_version != 5)
+            if (o->max_version < 3 || o->max_version > 6)
                 return -1;
         } else if (!strcmp(a, "--search-layers") && has_value) {
             o->search_layers = atol(argv[++i]);
@@ -610,7 +610,8 @@ static void usage(void) {
             "                            a full round-trip check that needs no disk)\n"
             "       --policy auto|plain|delta   encode mode policy (default auto)\n"
             "       --no-predict         encode: no cross-tensor prediction (a version 2 file)\n"
-            "       --max-version 3|4|5  encode: newest format (default 5: match mode with 3-D tensors)\n"
+            "       --max-version 3..6   encode: newest format (default 6: given-base Q8_0 deltas;\n"
+            "                            5: match mode with 3-D tensors)\n"
             "       --refs PATH          earlier files of the model (match sources outside this\n"
             "                            file; encode and decode; repeat)\n"
             "       --pool-layers LIST   encode: match pool layer offsets (default 1,16)\n"

@@ -71,7 +71,8 @@ typedef struct {
                                     INGOT_POLICY_PLAIN implies it */
     int exact_v2;                /* also encode a predicted tensor's best other mode (into
                                     nothing) so v2 sizes are exact, not estimates */
-    int max_version;             /* newest format version to write: 0 or 5 = match mode, 3-D
+    int max_version;             /* newest format version to write: 0 or 6 = everything (version 6
+                                    when a given-base Q8_0 tensor is used); 5 = match mode, 3-D
                                     tensors included (version 5 when one is used); 4 = match
                                     mode for 2-D tensors only; 3 = same-unit predict mode only */
     ingot_base_set *refs;        /* earlier files of the same model (match sources outside this
@@ -100,6 +101,11 @@ typedef struct {
     ingot_progress_fn progress;  /* optional */
     void *progress_ctx;
 } ingot_encode_options;
+
+/* Given-base Q8_0 tensors (mode QUANT_GIVEN, version 6) are allowed by these options. */
+static inline int ingot_encode_allows_given(const ingot_encode_options *o) {
+    return o->base && (o->max_version == 0 || o->max_version >= 6);
+}
 
 /** Totals for one encoded file. */
 typedef struct {

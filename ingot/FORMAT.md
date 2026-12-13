@@ -1,4 +1,4 @@
-# .ingot format, version 5
+# .ingot format, version 6
 
 Exact (lossless) storage of a safetensors or GGUF file. Decoding gives back every tensor
 bit-identical and the whole source file byte-identical (same SHA-256). All integers are
@@ -17,14 +17,15 @@ tensors), and still writes the source in order. Version 4 adds match entries (mo
 whose sources may also be tensors of earlier files of the same model (external refs, read from
 the files already rebuilt); the directory tail lists every source, so the decoder knows what to
 hold before it reaches the payloads. Version 5 lets a match entry, and a source it names, be a
-3-D tensor (see Mode 7); nothing else changes.
+3-D tensor (see Mode 7); nothing else changes. Version 6 adds mode 8 (a fine-tune's Q8_0 tensor
+coded against its base's) and always has the directory tail (empty when nothing is matched).
 
 ## File
 
 | Offset | Type | Field |
 |---|---|---|
 | 0 | u8[4] | magic `INGT` |
-| 4 | u32 | format version: 5 if a match entry or one of its sources is a 3-D tensor, else 4 if the file has match targets (a directory tail), else 3 if it has a mode 6 entry or payloads out of source order, else 2 (same header; readers refuse versions they do not know) |
+| 4 | u32 | format version: 6 if it has a mode 8 entry, else 5 if a match entry or one of its sources is a 3-D tensor, else 4 if the file has match targets (a directory tail), else 3 if it has a mode 6 entry or payloads out of source order, else 2 (same header; readers refuse versions they do not know) |
 | 8 | u32 | entry count |
 | 12 | u32 | source kind: 1 safetensors, 2 GGUF |
 | 16 | u64 | source header offset (= 144) |
@@ -53,7 +54,7 @@ allocating anything sized from those fields. The writer refuses to write such a 
 |---|---|
 | u16, u8[n] | name length, name (empty = filler bytes between or after tensors) |
 | u8 | dtype: 0 other, 1 BF16, 2 F16, 3 F32, 4 F64, 5 I8, 6 U8, 7 I16, 8 U16, 9 I32, 10 U32, 11 I64, 12 U64, 13 BOOL; 64 + ggml type for other GGUF types (72 = Q8_0, 75..78 = Q3_K..Q6_K) |
-| u8 | mode: 0 raw, 1 plain, 2 delta, 3 quant, 4 quant delta, 5 block delta, 6 predict (version 3 and later), 7 match (version 4; 3-D tensors: version 5); a mode newer than the file version is refused as unsupported |
+| u8 | mode: 0 raw, 1 plain, 2 delta, 3 quant, 4 quant delta, 5 block delta, 6 predict (version 3 and later), 7 match (version 4; 3-D tensors: version 5), 8 quant given (version 6); a mode newer than the file version is refused as unsupported |
 | u8 | ndim (≤ 8), u8 zero |
 | u64[ndim] | shape, row-major (the last dimension is contiguous; GGUF dims are listed reversed) |
 | u64 ×6 | source offset, source size, payload offset, payload size, hash, base hash |
@@ -185,6 +186,25 @@ hmask bit, 0..7; Q4_K 0..15; Q5_K 0..31; Q6_K 0..63). Sub-block k holds weights
 
 **Mode 4, quant delta.** Mode 3 with base flags.
 
+**Mode 8, quant given** (Q8_0, version 6; same type and shape as the base). The prefix as modes
+3–5 with flag bit 0 set. Contexts: 2 flags (alphabet 2), 2 scale (120), 1 fp16 step (119),
+8 residual (119). Per ggml block in row order:
+- Flag (context = the previous flag in the row, 0 at its start): 1 = the base block, copied.
+- Scale of a differing block, given the base block's scale d_b: if both d_b and d come from a
+  BF16 amax (mode 3), the step code of `amax(d) − amax(d_b)` (amax = the smallest BF16 amax that
+  gives the scale; decoder: `d = fp16(f32(amax / 127))`); otherwise symbol 119 and the step code of
+  `ord(d) − ord(d_b)` in the fp16-step context. Context = 1 if the previous differing block of the
+  row kept its base scale (d = d_b), else 0 (0 at the row start). Symbol < 119 with d_b not
+  reachable from a BF16 amax is corrupt.
+- Codes: for k = 0..31, prediction `p = round(q_b[k] · d_b / d)` exactly in integers — fp16
+  magnitudes as `m·2^e` (mode 3, K-quants), num = |q_b|·m_b, den = m_d, s = e_b − e_d; s > 20:
+  127; s ≥ 0: `(2·num·2^s + den) / (2·den)`; s < −40: 0; else `(2·num + den·2^−s) / (2·den·2^−s)`
+  (integer division: half away from zero); clamped to 127, and negated when exactly one of
+  `q_b < 0` and `sign(d_b) ≠ sign(d)` holds. p = q_b if d = d_b, q_b = 0 or either scale is inf / NaN; 0 if d's magnitude
+  is 0. Then the step code of `q[k] − p` in residual context `4·(d = d_b) + min(L, 3)`, L = the bit
+  length of the previous residual's magnitude in the block (0 for k = 0). A code outside
+  [−128, 127] is corrupt.
+
 **Mode 5, block delta** (any ggml type with known geometry; same type and shape as the base).
 Unit = the ggml block, or 32 / block_weights blocks when a block holds fewer than 32 weights and
 cols is a multiple of 32. Per unit: a base flag (contexts 0..1); a differing unit's bytes go raw,
@@ -290,7 +310,7 @@ directory tail's list for the entry.
 
 The encoder's search (which partners, K, E, C, classes) is not part of the format.
 
-## Directory tail (versions 4 and 5)
+## Directory tail (versions 4 to 6)
 
 After the directory entries, inside `directory size`:
 `u32 R`, R external refs `{u16 name length, name, u8 dtype, u8 ndim, u16 0, u64 shape[ndim],
@@ -307,7 +327,7 @@ Version 1 files (safetensors only, plain / delta / raw) put the directory at the
 64-byte header (no source kind, digests or base fields) and payloads without the frame.
 Readers still decode them by random access; they cannot be streamed.
 
-## Not in version 5
+## Not in version 6
 
 F16/F32 entropy coding, chained deltas (a delta base must be a model file or a plain/raw/quant
 .ingot entry), a row × column scale context for BF16 (measured: −0.003 to −0.025 bits/weight for

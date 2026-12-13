@@ -25,10 +25,10 @@ extern "C" {
 #define INGOT_SUFFIX ".ingot"
 
 enum {
-    INGOT_VERSION = 5,         /* newest version written (a file is written at the oldest version
-                                  that holds its features: 2, 3, 4 or 5) */
+    INGOT_VERSION = 6,         /* newest version written (a file is written at the oldest version
+                                  that holds its features: 2, 3, 4, 5 or 6) */
     INGOT_VERSION_MIN = 1,     /* oldest version read (version 1: random access only) */
-    INGOT_HEADER_BYTES = 144,  /* versions 2 to 5 */
+    INGOT_HEADER_BYTES = 144,  /* versions 2 to 6 */
     INGOT_HEADER_BYTES_V1 = 64,
     INGOT_SHA256_BYTES = 32,
     INGOT_MAX_DIMS = 8,
@@ -57,8 +57,16 @@ typedef enum {
                                    (ingot_predict.h; version 3 and later) */
     INGOT_MODE_MATCH = 7,       /* BF16, per-unit partners from any earlier tensor or an earlier
                                    file (ingot_match.h; version 4) */
-    INGOT_MODE_COUNT = 8,       /* modes this version decodes */
+    INGOT_MODE_QUANT_GIVEN = 8, /* Q8_0, as QUANT_DELTA with differing blocks coded against the
+                                   base block (ingot_q8_given.c; version 6) */
+    INGOT_MODE_COUNT = 9,       /* modes this version decodes */
 } ingot_mode;
+
+/* Modes whose payload is coded against a base tensor (the directory entry's base hash). */
+static inline int ingot_mode_uses_base(ingot_mode m) {
+    return m == INGOT_MODE_DELTA || m == INGOT_MODE_QUANT_DELTA || m == INGOT_MODE_BLOCK_DELTA ||
+           m == INGOT_MODE_QUANT_GIVEN;
+}
 
 /** Source dtype (informational except where a mode depends on it). */
 typedef enum {

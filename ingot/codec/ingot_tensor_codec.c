@@ -153,8 +153,7 @@ int ingot_tensor_decoder_serial(const ingot_tensor_decoder *d) {
 }
 
 int ingot_tensor_decoder_needs_base(const ingot_tensor_decoder *d) {
-    return d->mode == INGOT_MODE_DELTA || d->mode == INGOT_MODE_QUANT_DELTA ||
-           d->mode == INGOT_MODE_BLOCK_DELTA;
+    return ingot_mode_uses_base(d->mode);
 }
 
 uint32_t ingot_tensor_decoder_partners(const ingot_tensor_decoder *d, uint32_t *entries) {

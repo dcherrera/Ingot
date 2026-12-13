@@ -159,7 +159,7 @@ const uint8_t *ingot_reader_source_header(const ingot_reader *r, uint64_t *size)
 }
 
 static int is_delta(ingot_mode m) {
-    return m == INGOT_MODE_DELTA || m == INGOT_MODE_QUANT_DELTA || m == INGOT_MODE_BLOCK_DELTA;
+    return ingot_mode_uses_base(m);
 }
 
 /* The whole base tensor of a delta entry, checked against the stored base hash. */

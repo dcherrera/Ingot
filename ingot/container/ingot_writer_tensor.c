@@ -134,6 +134,26 @@ static int choose_bf16(const ingot_encode_options *opt, ingot_entry *e, const ui
     return rc;
 }
 
+/* Q8_0 with a base: the given-base plan replaces the flags-only one (c->quant) if smaller. */
+static int choose_given(const ingot_encode_options *opt, const ingot_entry *e,
+                        const uint8_t *data, const uint8_t *base, uint64_t rows, uint64_t cols,
+                        coding_choice *c) {
+    ingot_qtensor_plan *given = NULL;
+    int rc = ingot_qtensor_plan_create(INGOT_MODE_QUANT_GIVEN, e->dtype, data, base, rows, cols,
+                                       opt->threads, &given);
+    if (rc)
+        return rc;
+    uint64_t bytes = INGOT_PAYLOAD_FRAME_BYTES + ingot_qtensor_plan_bytes(given);
+    if (bytes >= INGOT_PAYLOAD_FRAME_BYTES + ingot_qtensor_plan_bytes(c->quant)) {
+        ingot_qtensor_plan_free(given);
+        return 0;
+    }
+    ingot_qtensor_plan_free(c->quant);
+    c->quant = given;
+    consider(c, INGOT_MODE_QUANT_GIVEN, bytes, opt->policy == INGOT_POLICY_DELTA);
+    return 0;
+}
+
 static int choose_quant(const ingot_encode_options *opt, ingot_entry *e, const uint8_t *data,
                         const uint8_t *base, coding_choice *c) {
     uint64_t rows = 0, cols = 0;
@@ -149,6 +169,9 @@ static int choose_quant(const ingot_encode_options *opt, ingot_entry *e, const u
     if (!rc)
         consider(c, mode, INGOT_PAYLOAD_FRAME_BYTES + ingot_qtensor_plan_bytes(c->quant),
                  base && opt->policy == INGOT_POLICY_DELTA);
+    if (!rc && base && ingot_encode_allows_given(opt) &&
+        ingot_qtensor_fits(INGOT_MODE_QUANT_GIVEN, e->dtype, cols))
+        rc = choose_given(opt, e, data, base, rows, cols, c);
     return rc;
 }
 
@@ -263,8 +286,7 @@ static int self_check(const ingot_encode_options *opt, const ingot_sink *payload
 
 static uint64_t base_field(const coding_choice *c, const ingot_entry *e,
                            const ingot_writer_partners *p, ingot_writer_coded *coded) {
-    if (c->mode == INGOT_MODE_DELTA || c->mode == INGOT_MODE_QUANT_DELTA ||
-        c->mode == INGOT_MODE_BLOCK_DELTA)
+    if (ingot_mode_uses_base(c->mode))
         return e->base_hash;
     if (c->mode == INGOT_MODE_MATCH) {
         const ingot_match_params *q = ingot_match_plan_params(c->match);

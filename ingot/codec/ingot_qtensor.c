@@ -68,6 +68,10 @@ static int shape_unit(ingot_mode mode, uint32_t type, uint64_t cols, qtensor_sha
         }
         return 0;
     }
+    if (mode == INGOT_MODE_QUANT_GIVEN) {
+        s->type = type == INGOT_GGML_Q8_0 ? ingot_q8_given_qtype() : NULL;
+        return s->type ? 0 : -INGOT_EINVAL;
+    }
     if (mode != INGOT_MODE_QUANT && mode != INGOT_MODE_QUANT_DELTA)
         return -INGOT_EINVAL;
     s->type = quant_type(type);

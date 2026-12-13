@@ -16,7 +16,19 @@ original file (same sha256).
 - **GGUF Q8_0:** ~7.9 instead of 8.5. The scales are coded as the BF16 values they came from.
 - **GGUF K-quants:** a few percent smaller (the scale and code fields are coded).
 - **Fine-tunes:** a fine-tune of a model you already have can be stored as a delta against it,
-  often a small fraction of the file.
+  often a small fraction of the file. Version 6 codes a GGUF Q8_0 fine-tune given its base: each
+  differing block's codes as residuals against the base codes rescaled to the block's scale.
+  Measured, bits per Q8_0 weight (given base / identical blocks only / no base), round trips exact:
+
+  | Fine-tune (base) | Given | Identical only | No base |
+  |---|---|---|---|
+  | Nex-N2-mini (Qwen3.5-35B-A3B-Base) | 4.14 | 7.79 | 7.81 |
+  | Swift-1.5-Ornith-9B (Ornith-1.5-9B) | 0.45 | 5.26 | 7.86 |
+  | Ornith-1.5-9B-uncensored (Ornith-1.5-9B) | 0.66 | 1.84 | 7.86 |
+  | harpy-9b (Ornith-1.5-9B) | 1.84 | 4.71 | 7.86 |
+
+  One core of a shared Xeon E5440: decode 25–42 MB/s on the 9B tunes and 15 MB/s on Nex (the
+  same 9B file coded with no base: 35 MB/s), encode 7–17 MB/s.
 
 Files decode as a stream: a downloader can rebuild the original while the `.ingot` arrives,
 holding only a few MB. Format: [`FORMAT.md`](FORMAT.md).

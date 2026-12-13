@@ -14,7 +14,7 @@ CORE_SRC := core/ingot_error.c core/ingot_hash.c core/ingot_parallel.c core/ingo
             core/ingot_input.c core/ingot_ggml.c $(ROOT)/tt/convert/ft_sha256.c
 CODEC_SRC := codec/ingot_block.c codec/ingot_plain.c codec/ingot_delta.c codec/ingot_fcoder.c \
              codec/ingot_qtensor.c codec/ingot_q8.c codec/ingot_kquant.c \
-             codec/ingot_kquant_fields.c \
+             codec/ingot_kquant_fields.c codec/ingot_q8_given.c \
              codec/ingot_blockdelta.c codec/ingot_predict.c codec/ingot_predict_plan.c \
              codec/ingot_match.c codec/ingot_match_plan.c codec/ingot_match_search.c \
              codec/ingot_tensor_codec.c
@@ -33,6 +33,7 @@ TESTS := $(B)/test_ingot_rans $(B)/test_ingot_codec $(B)/test_ingot_container $(
          $(B)/test_ingot_predict $(B)/test_ingot_predict_O0 $(B)/test_ingot_match \
          $(B)/test_ingot_match_O0 $(B)/test_ingot_roles $(B)/test_ingot_header \
          $(B)/test_ingot_match_search \
+         $(B)/test_ingot_given $(B)/test_ingot_given_red \
          $(B)/test_ingot_parallel $(B)/test_ingot_sha256 $(B)/test_ingot_sha256_portable \
          $(B)/test_ingot_cuda_reference
 
@@ -185,6 +186,12 @@ $(B)/test_ingot_predict_O0: tests/test_ingot_predict.c tests/ingot_test_files.h 
                             $(HEADERS) | $(B)
 	$(CC) $(subst -O2,-O0,$(CFLAGS)) -o $@ $< $(LIB_SRC) $(LDLIBS)
 
+# The given-base suite with the prediction's rounding broken: decoding the normal build's file
+# must fail (`test_ingot_given red`, after `test_ingot_given`).
+$(B)/test_ingot_given_red: tests/test_ingot_given.c tests/ingot_test_files.h $(LIB_SRC) $(HEADERS) \
+                           | $(B)
+	$(CC) $(CFLAGS) -DINGOT_Q8_GIVEN_RED -o $@ $< $(LIB_SRC) $(LDLIBS)
+
 $(B)/test_ingot_match_O0: tests/test_ingot_match.c tests/ingot_test_files.h $(LIB_SRC) \
                           $(HEADERS) | $(B)
 	$(CC) $(subst -O2,-O0,$(CFLAGS)) -o $@ $< $(LIB_SRC) $(LDLIBS)
@@ -242,6 +249,8 @@ test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_i
 	./$(B)/test_ingot_quant
 	./$(B)/test_ingot_rows
 	./$(B)/test_ingot_stream
+	./$(B)/test_ingot_given
+	./$(B)/test_ingot_given_red red
 	./$(B)/test_ingot_kquant
 	./$(B)/test_ingot_predict
 	./$(B)/test_ingot_predict_O0 contexts

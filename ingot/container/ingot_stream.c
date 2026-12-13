@@ -485,6 +485,7 @@ typedef struct {
     int has_base;
     ingot_hash64_state hash;
     ingot_hash64_state base_hash;
+    uint64_t base_read;  /* base bytes read (and hashed) so far, in order */
     size_t batch;
     uint8_t *bufs[3];  /* coded, base, out: batch slots each */
     uint64_t slot_bytes[3];
@@ -522,6 +523,7 @@ static int read_batch(stream_state *s, coded_entry *c, size_t first, size_t n, u
             rc = ingot_base_set_read(s->opt->base, &c->base, lo, base[i], (size_t)(hi - lo));
             if (!rc)
                 ingot_hash64_update(&c->base_hash, base[i], (size_t)(hi - lo));
+            c->base_read = rc ? c->base_read : hi;
         }
     }
     return rc;
@@ -676,6 +678,24 @@ static int open_coded(stream_state *s, coded_entry *c, uint8_t **prefix) {
     return rc ? rc : alloc_slots(s, c, max_block);
 }
 
+/* A decode error against a base: hash the rest of the base tensor (read forward, a chunk at a
+ * time); -INGOT_EBASE if the base is not the one the entry was coded against (a delta of codes,
+ * not of bytes, can fail before the base hash is complete), else rc. */
+static int base_or(stream_state *s, coded_entry *c, int rc) {
+    uint8_t buf[1 << 16];
+    uint64_t size = c->e->source_size;
+    int err = 0;
+    while (!err && c->base_read < size) {
+        uint64_t left = size - c->base_read;
+        size_t n = (size_t)(left < sizeof(buf) ? left : sizeof(buf));
+        err = ingot_base_set_read(s->opt->base, &c->base, c->base_read, buf, n);
+        if (!err)
+            ingot_hash64_update(&c->base_hash, buf, n);
+        c->base_read += n;
+    }
+    return !err && ingot_hash64_end(&c->base_hash) != c->e->base_hash ? -INGOT_EBASE : rc;
+}
+
 /* Decode coded entry i to the output, or into dst (e->source_size bytes) when given. */
 static int decode_coded(stream_state *s, size_t i, uint8_t *dst, uint64_t at) {
     const ingot_entry *e = &s->entries[i];
@@ -686,6 +706,8 @@ static int decode_coded(stream_state *s, size_t i, uint8_t *dst, uint64_t at) {
     ingot_hash64_begin(&c.base_hash, e->source_size);
     for (size_t first = 0; !rc && first < c.blocks; first += c.batch)
         rc = run_batch(s, &c, first, c.blocks - first < c.batch ? c.blocks - first : c.batch);
+    if (rc == -INGOT_ECORRUPT && c.has_base)
+        rc = base_or(s, &c, rc);
     if (!rc && c.has_base && ingot_hash64_end(&c.base_hash) != e->base_hash)
         rc = -INGOT_EBASE;
     if (!rc && ingot_hash64_end(&c.hash) != e->hash)
@@ -909,7 +931,7 @@ static int decode_entry(stream_state *s, size_t i) {
 }
 
 static int is_delta_mode(ingot_mode m) {
-    return m == INGOT_MODE_DELTA || m == INGOT_MODE_QUANT_DELTA || m == INGOT_MODE_BLOCK_DELTA;
+    return ingot_mode_uses_base(m);
 }
 
 /* Entry i's predict partners or match sources (directory order = the payload's order). */

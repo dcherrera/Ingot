@@ -53,9 +53,9 @@ cp "$N/m.safetensors.ingot" "$N/blob"
 check "renamed file still verifies" "$INGOT" verify "$N/blob" "$N/orig.safetensors"
 refuse "decode without .ingot suffix needs DST" "$INGOT" decode "$N/blob"
 check "renamed file decodes with DST" "$INGOT" decode "$N/blob" "$N/blob.safetensors"
-printf '\006' | dd of="$N/blob" bs=1 seek=4 conv=notrunc 2>/dev/null   # version 2 -> 6
+printf '\007' | dd of="$N/blob" bs=1 seek=4 conv=notrunc 2>/dev/null   # version 2 -> 7
 refuse "unknown format version refused" "$INGOT" verify "$N/blob"
-check "unknown version is named" grep -q "unsupported .ingot format version 6" \
+check "unknown version is named" grep -q "unsupported .ingot format version 7" \
     <("$INGOT" info "$N/blob" 2>&1)
 check "non-ingot file is named" grep -q "not an .ingot file" \
     <("$INGOT" info "$N/orig.safetensors" 2>&1)
@@ -79,6 +79,17 @@ check "delta verify with base and sha256 check" "$INGOT" verify -q --check-base 
 refuse "delta verify without base" "$INGOT" verify -q "$G/t.gguf.ingot"
 check "missing base names its sha256" grep -q "needs its base model: --base FILE with sha256" <("$INGOT" verify -q "$G/t.gguf.ingot" 2>&1)
 refuse "delta verify with the wrong base" "$INGOT" verify -q --base "$D/s_tune.gguf" "$G/t.gguf.ingot"
+check "delta file is version 6 with a given-base tensor" sh -c \
+    "\"$INGOT\" info \"$G/t.gguf.ingot\" | grep -q 'version 6' && \"$INGOT\" info \"$G/t.gguf.ingot\" | grep -q 'Q8_0	quant-given'"
+check "delta decode from stdin with a base" sh -c \
+    "\"$INGOT\" decode -q --base \"$D/s_base.gguf\" - \"$G/t.gguf\" < \"$G/t.gguf.ingot\""
+check "given-base round trip byte-identical" cmp "$G/t.gguf" "$D/s_tune.gguf"
+check "wrong base is named" grep -q "base" <("$INGOT" verify -q --base "$D/s_tune.gguf" "$G/t.gguf.ingot" 2>&1)
+check "max-version 5: flags-only delta" "$INGOT" encode -q --max-version 5 --base "$D/s_base.gguf" \
+    "$D/s_tune.gguf" "$G/t5.gguf.ingot"
+check "max-version 5 file has no given-base tensor" sh -c \
+    "! \"$INGOT\" info \"$G/t5.gguf.ingot\" | grep -q -e quant-given -e 'version 6'"
+check "max-version 5 delta verifies" "$INGOT" verify -q --base "$D/s_base.gguf" "$G/t5.gguf.ingot" "$D/s_tune.gguf"
 head -c 5000 "$G/b.gguf.ingot" > "$G/cut.ingot"
 check "truncated file is named" grep -q "truncated or incomplete download" <("$INGOT" verify -q "$G/cut.ingot" 2>&1)
 
