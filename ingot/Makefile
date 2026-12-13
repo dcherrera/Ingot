@@ -67,7 +67,7 @@ FUZZ_CC ?= /opt/homebrew/opt/llvm/bin/clang -isysroot $(shell xcrun --show-sdk-p
 
 .PHONY: all test clean bench its its-test its-asan its-fuzz parallel-tsan parallel-asan
 .PHONY: its2 its2-test its2-asan its2-tsan its2-fuzz its-enc-test its-enc-fuzz ingot-fuzz
-bench: $(B)/bench_ingot_qtensor $(B)/bench_ingot_plain_blocks $(B)/bench_ingot_reader
+bench: $(B)/bench_ingot_qtensor $(B)/bench_ingot_plain_blocks $(B)/bench_ingot_reader $(B)/bench_ingot_sha256
 all: $(B)/ingot $(TESTS)
 
 $(B):
@@ -212,6 +212,10 @@ $(B)/test_ingot_sha256_portable: tests/test_ingot_sha256.c $(LIB_SRC) $(HEADERS)
 # Coder benchmark on a real GGUF (not part of all / test): build/bench_ingot_qtensor FILE.gguf
 $(B)/bench_ingot_qtensor: tests/bench_ingot_qtensor.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
+
+# SHA-256 speed (the decoder's whole-file check): build/bench_ingot_sha256 [MIB] [REPS]
+$(B)/bench_ingot_sha256: tests/bench_ingot_sha256.c $(ROOT)/tt/convert/ft_sha256.c | $(B)
+	$(CC) $(CFLAGS) -o $@ $^
 
 # Loader-style random-access decode speed: build/bench_ingot_reader FILE.ingot THREADS each|many
 $(B)/bench_ingot_reader: tests/bench_ingot_reader.c $(LIB_SRC) $(HEADERS) | $(B)
