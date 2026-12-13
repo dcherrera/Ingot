@@ -38,38 +38,57 @@ static uint32_t sha256_rotr(uint32_t x, unsigned n)
     return (x >> n) | (x << (32u - n));
 }
 
-/** One 64-byte block, §6.2.2. */
+/** Round t of §6.2.2 with the eight working variables named in place (the caller rotates the
+ *  names, so no variable is copied): d += T1, h = T1 + T2. Ch and Maj in their two-operation
+ *  forms, g ^ (e & (f ^ g)) and (a & b) | (c & (a | b)): the same bits as §4.1.2. */
+#define SHA256_ROUND(a, b, c, d, e, f, g, h, t)                                                   \
+    do {                                                                                          \
+        uint32_t t1_ = (h) + (sha256_rotr(e, 6) ^ sha256_rotr(e, 11) ^ sha256_rotr(e, 25)) +     \
+                       ((g) ^ ((e) & ((f) ^ (g)))) + SHA256_K[t] + w[(t) & 15u];                  \
+        uint32_t t2_ = (sha256_rotr(a, 2) ^ sha256_rotr(a, 13) ^ sha256_rotr(a, 22)) +           \
+                       (((a) & (b)) | ((c) & ((a) | (b))));                                       \
+        (d) += t1_;                                                                               \
+        (h) = t1_ + t2_;                                                                          \
+    } while (0)
+
+/** W[t] for t >= 16 in a 16-word ring, §6.2.2 step 1. */
+#define SHA256_SCHEDULE(t)                                                                        \
+    (w[(t) & 15u] += (sha256_rotr(w[((t) - 2u) & 15u], 17) ^ sha256_rotr(w[((t) - 2u) & 15u], 19) ^ \
+                      (w[((t) - 2u) & 15u] >> 10)) +                                              \
+                     w[((t) - 7u) & 15u] +                                                        \
+                     (sha256_rotr(w[((t) - 15u) & 15u], 7) ^ sha256_rotr(w[((t) - 15u) & 15u], 18) ^ \
+                      (w[((t) - 15u) & 15u] >> 3)))
+
+/** Eight rounds from t: each round's variables are the previous round's shifted by one name. */
+#define SHA256_EIGHT(t)                                                                           \
+    do {                                                                                          \
+        SHA256_ROUND(a, b, c, d, e, f, g, h, (t));                                                \
+        SHA256_ROUND(h, a, b, c, d, e, f, g, (t) + 1u);                                           \
+        SHA256_ROUND(g, h, a, b, c, d, e, f, (t) + 2u);                                           \
+        SHA256_ROUND(f, g, h, a, b, c, d, e, (t) + 3u);                                           \
+        SHA256_ROUND(e, f, g, h, a, b, c, d, (t) + 4u);                                           \
+        SHA256_ROUND(d, e, f, g, h, a, b, c, (t) + 5u);                                           \
+        SHA256_ROUND(c, d, e, f, g, h, a, b, (t) + 6u);                                           \
+        SHA256_ROUND(b, c, d, e, f, g, h, a, (t) + 7u);                                           \
+    } while (0)
+
+/** One 64-byte block, §6.2.2: eight rounds a step (a whole cycle of the names), the schedule in a
+ *  16-word ring computed just before its round. */
 static inline void sha256_compress(uint32_t state[8], const unsigned char block[64])
 {
-    uint32_t w[64];
+    uint32_t w[16];
     uint32_t a = state[0], b = state[1], c = state[2], d = state[3];
     uint32_t e = state[4], f = state[5], g = state[6], h = state[7];
 
     for (unsigned t = 0; t < 16u; t++)
         w[t] = ((uint32_t)block[4u * t] << 24) | ((uint32_t)block[4u * t + 1u] << 16) |
                ((uint32_t)block[4u * t + 2u] << 8) | (uint32_t)block[4u * t + 3u];
-    for (unsigned t = 16; t < 64u; t++) {
-        uint32_t s0 = sha256_rotr(w[t - 15u], 7) ^ sha256_rotr(w[t - 15u], 18) ^ (w[t - 15u] >> 3);
-        uint32_t s1 = sha256_rotr(w[t - 2u], 17) ^ sha256_rotr(w[t - 2u], 19) ^ (w[t - 2u] >> 10);
-
-        w[t] = w[t - 16u] + s0 + w[t - 7u] + s1;
-    }
-    for (unsigned t = 0; t < 64u; t++) {
-        uint32_t big_s1 = sha256_rotr(e, 6) ^ sha256_rotr(e, 11) ^ sha256_rotr(e, 25);
-        uint32_t choose = (e & f) ^ (~e & g);
-        uint32_t t1 = h + big_s1 + choose + SHA256_K[t] + w[t];
-        uint32_t big_s0 = sha256_rotr(a, 2) ^ sha256_rotr(a, 13) ^ sha256_rotr(a, 22);
-        uint32_t majority = (a & b) ^ (a & c) ^ (b & c);
-        uint32_t t2 = big_s0 + majority;
-
-        h = g;
-        g = f;
-        f = e;
-        e = d + t1;
-        d = c;
-        c = b;
-        b = a;
-        a = t1 + t2;
+    SHA256_EIGHT(0u);
+    SHA256_EIGHT(8u);
+    for (unsigned t = 16; t < 64u; t += 8u) {
+        for (unsigned i = 0; i < 8u; i++)
+            SHA256_SCHEDULE(t + i);
+        SHA256_EIGHT(t);
     }
     state[0] += a;
     state[1] += b;
