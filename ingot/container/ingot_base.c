@@ -175,8 +175,7 @@ static int decode_ingot_tensor(ingot_base_set *b, const ingot_base_tensor *t) {
     if (b->decoded_file == t->file && b->decoded_index == t->index)
         return 0;
     const ingot_entry *e = ingot_reader_entry(b->files[t->file].reader, t->index);
-    if (e->mode == INGOT_MODE_DELTA || e->mode == INGOT_MODE_QUANT_DELTA ||
-        e->mode == INGOT_MODE_BLOCK_DELTA)
+    if (ingot_mode_uses_base(e->mode))
         return -INGOT_EUNSUPPORTED; /* no chained deltas */
     int rc = reserve(b, e->source_size);
     if (!rc)

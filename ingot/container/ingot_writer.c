@@ -25,12 +25,14 @@
 #include "ingot/container/ingot_writer_match.h"
 #include "ingot/container/ingot_writer_tensor.h"
 #include "ingot/core/ingot_error.h"
+#include "ingot/core/ingot_ggml.h"
 #include "ingot/core/ingot_hash.h"
 
 enum {
     COPY_CHUNK = 1 << 20,
     ROW_COUNT_CHUNK = 1 << 24, /* row access count pass: bytes per read */
     ROW_GROUP_DEFAULT = 16,
+    EMPTY_TAIL_BYTES = 8, /* u32 R = 0, u32 L = 0 */
 };
 
 /* Scheduling state of one entry (source order). */
@@ -471,6 +473,18 @@ static int process_entry(const ingot_encode_options *opt, encode_io *io, entry_l
     return rc;
 }
 
+/* Version 6 always has the directory tail: a file that may hold a given-base Q8_0 tensor
+ * reserves at least an empty one (no refs, no lists). */
+static void reserve_given_tail(const ingot_encode_options *opt, entry_list *l) {
+    if (l->tail_bytes || !ingot_encode_allows_given(opt))
+        return;
+    for (size_t i = 0; i < l->count; i++)
+        if ((int)l->items[i].dtype == INGOT_DTYPE_GGML + INGOT_GGML_Q8_0) {
+            l->tail_bytes = EMPTY_TAIL_BYTES;
+            return;
+        }
+}
+
 static int write_directory(ingot_sink *s, const entry_list *l, uint64_t at, uint64_t size) {
     uint8_t *dir = malloc((size_t)(size ? size : 1));
     if (!dir)
@@ -485,8 +499,10 @@ static int write_directory(ingot_sink *s, const entry_list *l, uint64_t at, uint
         rc = -INGOT_ENOMEM;
     for (size_t k = 0; !rc && position && k < l->count; k++)
         position[k] = l->plans[k].position;
-    if (!rc && l->tail_bytes)
+    if (!rc && l->tail_bytes && l->match && ingot_match_writer_tail_reserve(l->match))
         rc = ingot_match_writer_tail_write(l->match, position, dir + used, l->tail_bytes);
+    else if (!rc && l->tail_bytes)
+        memset(dir + used, 0, l->tail_bytes); /* empty tail: R = 0, L = 0 */
     free(position);
     if (!rc)
         rc = ingot_sink_write_at(s, at, dir, (size_t)size);
@@ -502,9 +518,13 @@ static int uses_base(const entry_list *l) {
     return 0;
 }
 
-/* The oldest version that holds the file: 5 for a 3-D match tensor or source, 4 for match
- * targets (the directory has a tail), 3 for a predicted tensor or payloads out of source order. */
+/* The oldest version that holds the file: 6 for a given-base Q8_0 tensor, 5 for a 3-D match
+ * tensor or source, 4 for match targets (the directory has a tail), 3 for a predicted tensor or
+ * payloads out of source order. */
 static uint32_t file_version(const entry_list *l) {
+    for (size_t k = 0; k < l->count; k++)
+        if (l->items[k].mode == INGOT_MODE_QUANT_GIVEN)
+            return 6;
     if (l->tail_bytes) {
         uint32_t *position = calloc(l->count ? l->count : 1, sizeof(*position));
         int three = 1; /* no memory to check: version 5 reads every file this writer makes */
@@ -641,6 +661,8 @@ int ingot_encode_input(ingot_input *src, const char *dst_path, const ingot_encod
         rc = collect_entries(layout, src, &list);
     if (!rc)
         rc = plan_entries(opt, layout, &list);
+    if (!rc)
+        reserve_given_tail(opt, &list);
     if (!rc && !dst_path) {
         io.sink.fd = INGOT_SINK_DISCARD; /* sizing run: nothing is written */
     } else if (!rc) {

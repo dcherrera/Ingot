@@ -42,6 +42,15 @@ uint16_t ingot_q8_scale_of_amax(uint16_t amax_bf16);
 int ingot_q8_amax_of_scale(uint16_t d16, uint16_t *amax);
 
 /**
+ * Given-base prediction (mode QUANT_GIVEN): base code qb at base scale db rescaled to scale dt,
+ * round(qb * db / dt) half away from zero, clamped to [-127, 127], exactly in integers (fp16
+ * scales as m * 2^e). qb if db == dt or either scale is inf / NaN; 0 if dt is zero.
+ *
+ * Thread-safe: yes   Reentrant: yes   Signal-safe: yes
+ */
+int ingot_q8_given_predict(int qb, uint16_t db, uint16_t dt);
+
+/**
  * Device image of a Q8_0 row access payload's tables (a device decoder's lookups; the device
  * code that reads it mirrors this layout). Per context c (12, in mode 3 order: 2 scale, fp16
  * step, position, 8 codes): u8 coarse[1024] (the symbol whose interval holds slot 64k), then

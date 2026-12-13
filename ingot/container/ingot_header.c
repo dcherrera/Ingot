@@ -20,7 +20,7 @@
 
 size_t ingot_header_size(uint32_t version) {
     return version == 1 ? INGOT_HEADER_BYTES_V1
-           : version >= 2 && version <= 5 ? INGOT_HEADER_BYTES : 0;
+           : version >= 2 && version <= INGOT_VERSION ? INGOT_HEADER_BYTES : 0;
 }
 
 /* Every range inside the file, and a directory size that bounds what a reader allocates: at most
@@ -203,6 +203,8 @@ static int mode_fits(const ingot_entry *e, uint32_t version) {
     case INGOT_MODE_QUANT:
     case INGOT_MODE_QUANT_DELTA:
         return version >= 2 && ingot_qtensor_supports(e->dtype);
+    case INGOT_MODE_QUANT_GIVEN:
+        return version >= 6 && (int)e->dtype == INGOT_DTYPE_GGML + INGOT_GGML_Q8_0;
     case INGOT_MODE_BLOCK_DELTA:
         return version >= 2 && ingot_dtype_ggml_type(e->dtype, &type) == 0 &&
                ingot_ggml_geometry(type, &bw, &bb) == 0;
@@ -226,7 +228,8 @@ static int mode_fits(const ingot_entry *e, uint32_t version) {
 
 int ingot_entry_check(const ingot_entry *e, const ingot_file_header *h) {
     if ((e->mode == INGOT_MODE_PREDICT && h->version == 2) ||
-        (e->mode == INGOT_MODE_MATCH && h->version < 4))
+        (e->mode == INGOT_MODE_MATCH && h->version < 4) ||
+        (e->mode == INGOT_MODE_QUANT_GIVEN && h->version < 6))
         return -INGOT_EUNSUPPORTED; /* reserved in older versions */
     if (e->payload_offset % 8 || e->payload_offset > h->file_size ||
         e->payload_size > h->file_size - e->payload_offset ||

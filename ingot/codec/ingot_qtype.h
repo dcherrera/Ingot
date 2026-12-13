@@ -68,6 +68,15 @@ const ingot_qtype *ingot_kquant_qtype(uint32_t ggml_type);
  */
 const ingot_qtype *ingot_blockdelta_qtype(void);
 
+/**
+ * Q8_0 given-base coder (ingot_q8_given.c, mode QUANT_GIVEN): identical-block flags; a differing
+ * block's scale as a step from the base block's, its codes as residuals against the base codes
+ * rescaled to its scale.
+ *
+ * Thread-safe: yes   Reentrant: yes   Signal-safe: yes
+ */
+const ingot_qtype *ingot_q8_given_qtype(void);
+
 #ifdef __cplusplus
 }
 #endif

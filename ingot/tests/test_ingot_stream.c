@@ -153,7 +153,8 @@ static void test_quant_delta_with_file_and_pipe_base(void) {
     ingot_encode_stats st;
     ASSERT_INT_EQ(0, encode_with_base(DIR "/s_tune.gguf", DIR "/s_base.gguf",
                                       DIR "/s_tune.gguf.ingot", &st));
-    ASSERT_INT_EQ(2, (int)st.tensors[INGOT_MODE_QUANT_DELTA]);
+    ASSERT_INT_EQ(1, (int)st.tensors[INGOT_MODE_QUANT_DELTA]); /* ffn_up: every block identical */
+    ASSERT_INT_EQ(1, (int)st.tensors[INGOT_MODE_QUANT_GIVEN]); /* ffn_down: a code changed */
     ASSERT_INT_EQ(1, (int)st.tensors[INGOT_MODE_BLOCK_DELTA]);
     printf("  delta file: %llu of %llu bytes\n", (unsigned long long)st.output_bytes,
            (unsigned long long)st.source_bytes);
