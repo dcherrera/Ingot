@@ -7,8 +7,11 @@
  *         uploads and frees), decoded by ingot_reader_decode one entry at a time ("each") or by
  *         ingot_reader_decode_many per batch ("many"). Only the decode calls are timed; the
  *         rebuilt file's SHA-256 is then checked against the header (untimed).
- *   Usage: build/bench_ingot_reader FILE.ingot THREADS each|many [BUDGET_MIB (default 1024)]
- *   Out:   one line: mode, threads, source bytes, decode seconds, source MB/s, sha256 ok|BAD
+ *   Usage: build/bench_ingot_reader FILE.ingot THREADS each|many [BUDGET_MIB (default 1024)
+ *          [entries]]
+ *   Out:   one line: mode, threads, source bytes, decode seconds, source MB/s, sha256 ok|BAD;
+ *          with `entries` (each only) first one line per coded entry: name, mode, source bytes,
+ *          payload bytes, decode seconds
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +41,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     int threads = atoi(argv[2]), many = !strcmp(argv[3], "many");
+    int per_entry = argc > 5 && !strcmp(argv[5], "entries") && !many;
     uint64_t budget = (uint64_t)(argc > 4 ? atoll(argv[4]) : 1024) << 20;
     ingot_reader *r = NULL;
     int rc = ingot_reader_open(argv[1], &r);
@@ -75,8 +79,15 @@ int main(int argc, char **argv) {
             rc = ingot_reader_decode_many(r, end - first, order + first, outs + first, NULL,
                                           threads, &failed);
         }
-        for (size_t k = first; !rc && !many && k < end; k++)
+        for (size_t k = first; !rc && !many && k < end; k++) {
+            double te = now();
             rc = ingot_reader_decode(r, order[k], NULL, threads, outs[k]);
+            const ingot_entry *e = ingot_reader_entry(r, order[k]);
+            if (per_entry && e->mode != INGOT_MODE_RAW)
+                printf("entry\t%s\t%d\t%llu\t%llu\t%.4f\n", e->name, (int)e->mode,
+                       (unsigned long long)e->source_size, (unsigned long long)e->payload_size,
+                       now() - te);
+        }
         decode_s += now() - t0;
         for (size_t k = first; k < end; k++) {
             const ingot_entry *e = ingot_reader_entry(r, order[k]);

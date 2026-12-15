@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ingot/codec/ingot_q8.h"
+#include "ingot/codec/ingot_q8grid.h"
 #include "ingot/codec/ingot_qtype.h"
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_ggml.h"
@@ -24,6 +26,7 @@ enum {
     FLAG_BASE = 1,
     FLAG_ROW_ACCESS = 2,
     UNIT_WEIGHTS = 32, /* block delta: flag units of at least this many weights */
+    GRID_HEADER_BYTES = 24, /* mode QUANT_GRID: u32 form, u32 0, u64 slab_rows, u64 slabs */
 };
 
 /* Everything both sides derive from (mode, dtype, cols, group rows). */
@@ -39,6 +42,7 @@ typedef struct {
     uint64_t row_bytes;
     uint64_t rows_per_block;
     size_t block_count;
+    ingot_qgrid_params grid; /* mode QUANT_GRID (grid.t owned by the plan or decoder) */
     ingot_fc_model model;
 } qtensor_shape;
 
@@ -72,21 +76,31 @@ static int shape_unit(ingot_mode mode, uint32_t type, uint64_t cols, qtensor_sha
         s->type = type == INGOT_GGML_Q8_0 ? ingot_q8_given_qtype() : NULL;
         return s->type ? 0 : -INGOT_EINVAL;
     }
+    if (mode == INGOT_MODE_QUANT_GRID) {
+        s->type = type == INGOT_GGML_Q8_0 ? ingot_q8grid_qtype(s->grid.form) : NULL;
+        return s->type ? 0 : -INGOT_EINVAL;
+    }
     if (mode != INGOT_MODE_QUANT && mode != INGOT_MODE_QUANT_DELTA)
         return -INGOT_EINVAL;
     s->type = quant_type(type);
     return s->type ? 0 : -INGOT_EINVAL;
 }
 
+/* grid: mode QUANT_GRID's parameters (slabs * slab_rows = rows), else NULL. */
 static int shape_init(ingot_mode mode, ingot_dtype dtype, uint64_t rows, uint64_t cols,
-                      uint32_t group_rows, qtensor_shape *s) {
+                      uint32_t group_rows, const ingot_qgrid_params *grid, qtensor_shape *s) {
     *s = (qtensor_shape){0};
     if (ingot_dtype_ggml_type(dtype, &s->ggml_type) || !rows)
         return -INGOT_EINVAL;
+    if ((mode == INGOT_MODE_QUANT_GRID) != (grid != NULL))
+        return -INGOT_EINVAL;
+    if (grid && (!grid->slab_rows || rows % grid->slab_rows || rows / grid->slab_rows != grid->slabs))
+        return -INGOT_EINVAL;
+    s->grid = grid ? *grid : (ingot_qgrid_params){0};
     int rc = shape_unit(mode, s->ggml_type, cols, s);
     if (rc)
         return rc;
-    s->with_base = mode != INGOT_MODE_QUANT;
+    s->with_base = mode != INGOT_MODE_QUANT && mode != INGOT_MODE_QUANT_GRID;
     s->rows = rows;
     s->cols = cols;
     s->row_bytes = cols / s->block_weights * s->block_bytes;
@@ -101,12 +115,14 @@ static int shape_init(ingot_mode mode, ingot_dtype dtype, uint64_t rows, uint64_
 
 int ingot_qtensor_fits(ingot_mode mode, ingot_dtype dtype, uint64_t cols) {
     qtensor_shape s;
-    return shape_init(mode, dtype, 1, cols, 0, &s) == 0;
+    const ingot_qgrid_params one = {INGOT_Q8GRID_FORM_MX, 1, 1, NULL};
+    return shape_init(mode, dtype, 1, cols, 0, mode == INGOT_MODE_QUANT_GRID ? &one : NULL,
+                      &s) == 0;
 }
 
 int ingot_qtensor_row_fits(ingot_dtype dtype, uint64_t cols, uint32_t group_rows) {
     qtensor_shape s;
-    return group_rows && shape_init(INGOT_MODE_QUANT, dtype, 1, cols, group_rows, &s) == 0;
+    return group_rows && shape_init(INGOT_MODE_QUANT, dtype, 1, cols, group_rows, NULL, &s) == 0;
 }
 
 static void block_rows(const qtensor_shape *s, size_t b, uint64_t *r0, uint64_t *r1) {
@@ -118,7 +134,8 @@ static ingot_qrows rows_of(const qtensor_shape *s, size_t b, void *scratch) {
     uint64_t r0 = 0, r1 = 0;
     block_rows(s, b, &r0, &r1);
     return (ingot_qrows){.rows = r1 - r0, .cols = s->cols, .block_weights = s->block_weights,
-                         .block_bytes = s->block_bytes, .scratch = scratch};
+                         .block_bytes = s->block_bytes, .scratch = scratch, .row0 = r0,
+                         .grid = s->grid.form ? &s->grid : NULL};
 }
 
 /* Row access: the groups of a block, and group g's rows as a qrows (src/dst unset). */
@@ -132,12 +149,14 @@ static ingot_qrows group_of(const qtensor_shape *s, size_t b, size_t g, void *sc
     ingot_qrows q = rows_of(s, b, scratch);
     uint64_t first = (uint64_t)g * s->group_rows;
     q.rows = q.rows - first < s->group_rows ? q.rows - first : s->group_rows;
+    q.row0 += first;
     return q;
 }
 
-/* Count rows [0, rows) of data, starting at a coded block (or, row access, a group). */
+/* Count rows [0, rows) of data (row0: the first one's index in the tensor), starting at a coded
+ * block (or, row access, a group). */
 static int count_rows(const qtensor_shape *s, const uint8_t *data, const uint8_t *base,
-                      uint64_t rows, uint64_t *counts, uint64_t *raw_bits) {
+                      uint64_t row0, uint64_t rows, uint64_t *counts, uint64_t *raw_bits) {
     void *scratch = malloc(s->type->scratch_bytes(s->cols));
     if (!scratch)
         return -INGOT_ENOMEM;
@@ -151,7 +170,8 @@ static int count_rows(const qtensor_shape *s, const uint8_t *data, const uint8_t
         ingot_qrows q = {.rows = rows - r < step ? rows - r : step, .cols = s->cols,
                          .block_weights = s->block_weights, .block_bytes = s->block_bytes,
                          .scratch = scratch, .src = data + r * s->row_bytes,
-                         .base = base ? base + r * s->row_bytes : NULL};
+                         .base = base ? base + r * s->row_bytes : NULL, .row0 = row0 + r,
+                         .grid = s->grid.form ? &s->grid : NULL};
         s->type->code(&c, &q);
     }
     free(scratch);
@@ -191,7 +211,7 @@ static int count_chunk(void *ctx, size_t k) {
     block_rows(s, end - 1, &unused, &r1);
     uint64_t at = r0 * s->row_bytes;
     return count_rows(s, job->plan->data + at, job->plan->base ? job->plan->base + at : NULL,
-                      r1 - r0, job->counts + k * s->model.cell[s->model.contexts],
+                      r0, r1 - r0, job->counts + k * s->model.cell[s->model.contexts],
                       &job->raw_bits[k]);
 }
 
@@ -220,16 +240,48 @@ static int plan_count(ingot_qtensor_plan *p, int threads) {
 int ingot_qtensor_plan_create(ingot_mode mode, ingot_dtype dtype, const uint8_t *data,
                               const uint8_t *base, uint64_t rows, uint64_t cols, int threads,
                               ingot_qtensor_plan **out) {
-    if (!data || !out || (mode != INGOT_MODE_QUANT && !base))
+    if (!data || !out || (mode != INGOT_MODE_QUANT && !base) || mode == INGOT_MODE_QUANT_GRID)
         return -INGOT_EINVAL;
     ingot_qtensor_plan *p = calloc(1, sizeof(*p));
     if (!p)
         return -INGOT_ENOMEM;
     p->data = data;
     p->base = mode == INGOT_MODE_QUANT ? NULL : base;
-    int rc = shape_init(mode, dtype, rows, cols, 0, &p->shape);
+    int rc = shape_init(mode, dtype, rows, cols, 0, NULL, &p->shape);
     if (!rc)
         rc = plan_count(p, threads);
+    if (rc) {
+        ingot_qtensor_plan_free(p);
+        return rc;
+    }
+    *out = p;
+    return 0;
+}
+
+int ingot_qtensor_plan_create_grid(ingot_dtype dtype, const uint8_t *data, uint64_t slabs,
+                                   uint64_t slab_rows, uint64_t cols, uint32_t form, int threads,
+                                   ingot_qtensor_plan **out) {
+    if (!data || !out || !slabs || !slab_rows)
+        return -INGOT_EINVAL;
+    ingot_qgrid_params g = {form, slab_rows, slabs, NULL};
+    float *t = NULL;
+    if (form == INGOT_Q8GRID_FORM_NVFP4 && !(t = malloc((size_t)slabs * sizeof(*t))))
+        return -INGOT_ENOMEM;
+    ingot_qtensor_plan *p = calloc(1, sizeof(*p));
+    int rc = p ? 0 : -INGOT_ENOMEM;
+    if (!rc)
+        rc = shape_init(INGOT_MODE_QUANT_GRID, dtype, slabs * slab_rows, cols, 0, &g, &p->shape);
+    if (!rc) {
+        p->data = data;
+        p->shape.grid.t = t; /* owned by the plan */
+        t = NULL;
+    }
+    if (!rc && form == INGOT_Q8GRID_FORM_NVFP4)
+        rc = ingot_q8grid_search(data, slabs, slab_rows * (cols / INGOT_Q8_BLOCK), threads,
+                                 (float *)(void *)p->shape.grid.t);
+    if (!rc)
+        rc = plan_count(p, threads);
+    free(t);
     if (rc) {
         ingot_qtensor_plan_free(p);
         return rc;
@@ -241,8 +293,9 @@ int ingot_qtensor_plan_create(ingot_mode mode, ingot_dtype dtype, const uint8_t 
 int ingot_qtensor_row_cells(ingot_dtype dtype, uint64_t cols, uint32_t group_rows,
                             size_t *cells) {
     qtensor_shape s;
-    int rc = cells && group_rows ? shape_init(INGOT_MODE_QUANT, dtype, 1, cols, group_rows, &s)
-                                 : -INGOT_EINVAL;
+    int rc = cells && group_rows
+                 ? shape_init(INGOT_MODE_QUANT, dtype, 1, cols, group_rows, NULL, &s)
+                 : -INGOT_EINVAL;
     if (!rc)
         *cells = s.model.cell[s.model.contexts];
     return rc;
@@ -253,9 +306,9 @@ int ingot_qtensor_row_count(ingot_dtype dtype, const uint8_t *data, uint64_t row
     qtensor_shape s;
     uint64_t raw = 0;
     int rc = data && counts && group_rows
-                 ? shape_init(INGOT_MODE_QUANT, dtype, rows, cols, group_rows, &s)
+                 ? shape_init(INGOT_MODE_QUANT, dtype, rows, cols, group_rows, NULL, &s)
                  : -INGOT_EINVAL;
-    return rc ? rc : count_rows(&s, data, NULL, rows, counts, &raw);
+    return rc ? rc : count_rows(&s, data, NULL, 0, rows, counts, &raw);
 }
 
 int ingot_qtensor_plan_create_rows(ingot_dtype dtype, const uint8_t *data, uint64_t rows,
@@ -267,7 +320,7 @@ int ingot_qtensor_plan_create_rows(ingot_dtype dtype, const uint8_t *data, uint6
     if (!p)
         return -INGOT_ENOMEM;
     p->data = data;
-    int rc = shape_init(INGOT_MODE_QUANT, dtype, rows, cols, group_rows, &p->shape);
+    int rc = shape_init(INGOT_MODE_QUANT, dtype, rows, cols, group_rows, NULL, &p->shape);
     if (!rc && counts)
         rc = ingot_fc_tables_build(&p->shape.model, counts, &p->tables, &p->coded_bits);
     else if (!rc)
@@ -280,8 +333,18 @@ int ingot_qtensor_plan_create_rows(ingot_dtype dtype, const uint8_t *data, uint6
     return 0;
 }
 
+/* Mode QUANT_GRID's parameter block after the header (form, slabs, the T of each), padded to 8;
+ * 0 for other modes. */
+static uint64_t grid_bytes(const qtensor_shape *s) {
+    if (!s->grid.form)
+        return 0;
+    uint64_t t = s->grid.form == INGOT_Q8GRID_FORM_NVFP4 ? 4 * s->grid.slabs : 0;
+    return (GRID_HEADER_BYTES + t + 7) & ~(uint64_t)7;
+}
+
 uint64_t ingot_qtensor_plan_prefix_bytes(const ingot_qtensor_plan *p) {
-    return (HEADER_BYTES + ingot_fc_tables_size(p->tables) + 7) & ~(uint64_t)7;
+    return (HEADER_BYTES + grid_bytes(&p->shape) + ingot_fc_tables_size(p->tables) + 7) &
+           ~(uint64_t)7;
 }
 
 size_t ingot_qtensor_plan_blocks(const ingot_qtensor_plan *p) { return p->shape.block_count; }
@@ -379,7 +442,18 @@ static int write_prefix(const ingot_qtensor_plan *p, ingot_sink *sink) {
     ingot_store_u64(buf + 32, s->block_count);
     ingot_store_u32(buf + 40, s->model.contexts);
     ingot_store_u32(buf + 44, s->group_rows);
-    ingot_fc_tables_write(p->tables, buf + HEADER_BYTES);
+    if (s->grid.form) {
+        uint8_t *g = buf + HEADER_BYTES;
+        ingot_store_u32(g, s->grid.form);
+        ingot_store_u64(g + 8, s->grid.slab_rows);
+        ingot_store_u64(g + 16, s->grid.slabs);
+        for (uint64_t e = 0; s->grid.t && e < s->grid.slabs; e++) {
+            uint32_t bits = 0;
+            memcpy(&bits, &s->grid.t[e], 4);
+            ingot_store_u32(g + GRID_HEADER_BYTES + 4 * e, bits);
+        }
+    }
+    ingot_fc_tables_write(p->tables, buf + HEADER_BYTES + grid_bytes(s));
     int rc = ingot_sink_write(sink, buf, (size_t)prefix);
     free(buf);
     return rc;
@@ -436,6 +510,7 @@ int ingot_qtensor_encode_input(ingot_qtensor_plan *p, int threads, ingot_input *
 void ingot_qtensor_plan_free(ingot_qtensor_plan *p) {
     if (!p)
         return;
+    free((void *)p->shape.grid.t);
     ingot_fc_tables_free(p->tables);
     free(p->window);
     free(p);
@@ -445,6 +520,43 @@ struct ingot_qtensor_decoder {
     qtensor_shape shape;
     ingot_fc_tables *tables;
 };
+
+/* Mode QUANT_GRID's parameter block (after the 48-byte header): a known form, slabs that tile
+ * the rows, and (form NVFP4) a T per slab that builds a finite table. */
+static int read_grid(const uint8_t *prefix, uint64_t avail, uint64_t rows,
+                     ingot_qgrid_params *g, float **t_out) {
+    *t_out = NULL;
+    if (avail < HEADER_BYTES + GRID_HEADER_BYTES)
+        return -INGOT_EFORMAT;
+    const uint8_t *p = prefix + HEADER_BYTES;
+    g->form = ingot_load_u32(p);
+    g->slab_rows = ingot_load_u64(p + 8);
+    g->slabs = ingot_load_u64(p + 16);
+    if ((g->form != INGOT_Q8GRID_FORM_NVFP4 && g->form != INGOT_Q8GRID_FORM_MX) ||
+        ingot_load_u32(p + 4) || !g->slab_rows || g->slab_rows > rows || rows % g->slab_rows ||
+        rows / g->slab_rows != g->slabs)
+        return -INGOT_EFORMAT;
+    if (g->form != INGOT_Q8GRID_FORM_NVFP4)
+        return 0;
+    if (g->slabs > (avail - HEADER_BYTES - GRID_HEADER_BYTES) / 4)
+        return -INGOT_EFORMAT;
+    float *t = malloc((size_t)g->slabs * sizeof(*t));
+    ingot_q8grid_lut *l = malloc(sizeof(*l));
+    int rc = t && l ? 0 : -INGOT_ENOMEM;
+    for (uint64_t e = 0; !rc && e < g->slabs; e++) {
+        uint32_t bits = ingot_load_u32(p + GRID_HEADER_BYTES + 4 * e);
+        memcpy(&t[e], &bits, 4);
+        rc = ingot_q8grid_lut_build(l, t[e]) ? -INGOT_EFORMAT : 0;
+    }
+    free(l);
+    if (rc) {
+        free(t);
+        return rc;
+    }
+    g->t = t;
+    *t_out = t;
+    return 0;
+}
 
 int ingot_qtensor_decoder_open(ingot_mode mode, ingot_dtype dtype, uint64_t rows, uint64_t cols,
                                const uint8_t *prefix, uint64_t avail,
@@ -458,8 +570,17 @@ int ingot_qtensor_decoder_open(ingot_mode mode, ingot_dtype dtype, uint64_t rows
     uint32_t flags = ingot_load_u32(prefix + 4);
     uint32_t group_rows = flags & FLAG_ROW_ACCESS ? ingot_load_u32(prefix + 44) : 0;
     int rc = (flags & FLAG_ROW_ACCESS) && !group_rows ? -INGOT_EFORMAT : 0;
-    if (!rc && shape_init(mode, dtype, rows, cols, group_rows, s))
+    ingot_qgrid_params grid = {0};
+    float *grid_t = NULL;
+    if (!rc && mode == INGOT_MODE_QUANT_GRID)
+        rc = read_grid(prefix, avail, rows, &grid, &grid_t);
+    if (!rc && shape_init(mode, dtype, rows, cols, group_rows,
+                          mode == INGOT_MODE_QUANT_GRID ? &grid : NULL, s))
         rc = -INGOT_EFORMAT;
+    if (!rc)
+        s->grid.t = grid_t; /* owned by the decoder from here */
+    else
+        free(grid_t);
     uint32_t want = (s->with_base ? (uint32_t)FLAG_BASE : 0u) |
                     (group_rows ? (uint32_t)FLAG_ROW_ACCESS : 0u);
     if (!rc && (ingot_load_u32(prefix) != s->ggml_type || flags != want ||
@@ -469,11 +590,13 @@ int ingot_qtensor_decoder_open(ingot_mode mode, ingot_dtype dtype, uint64_t rows
                 ingot_load_u32(prefix + 40) != s->model.contexts ||
                 ingot_load_u32(prefix + 44) != group_rows))
         rc = -INGOT_EFORMAT;
-    uint64_t used = 0;
+    uint64_t used = 0, tables_at = HEADER_BYTES + grid_bytes(s);
+    if (!rc && tables_at > avail)
+        rc = -INGOT_EFORMAT;
     if (!rc)
-        rc = ingot_fc_tables_read(&s->model, prefix + HEADER_BYTES, avail - HEADER_BYTES,
-                                  &d->tables, &used);
-    uint64_t at = (HEADER_BYTES + used + 7) & ~(uint64_t)7;
+        rc = ingot_fc_tables_read(&s->model, prefix + tables_at, avail - tables_at, &d->tables,
+                                  &used);
+    uint64_t at = (tables_at + used + 7) & ~(uint64_t)7;
     if (!rc && at > avail)
         rc = -INGOT_EFORMAT;
     if (rc) {
@@ -557,6 +680,7 @@ int ingot_qtensor_decoder_block(const ingot_qtensor_decoder *d, size_t b,
 void ingot_qtensor_decoder_close(ingot_qtensor_decoder *d) {
     if (!d)
         return;
+    free((void *)d->shape.grid.t);
     ingot_fc_tables_free(d->tables);
     free(d);
 }

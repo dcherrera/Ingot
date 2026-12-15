@@ -8,7 +8,8 @@
  *   ingot verify [opts] SRC [ORIG]    decode without writing; every hash + the sha256 (+ ORIG)
  *   ingot info SRC | st-ls HEADER | st-wrap NAME DTYPE AxB NBYTES
  *   opts: -j N, --base PATH (repeatable), --base-sha256 HEX, --check-base, --self-check, --measure,
- *         --policy auto|plain|delta, --no-predict, --max-version 3..6, --refs PATH (repeatable),
+ *         --policy auto|plain|delta, --no-predict, --no-grid, --max-version 3..7,
+ *         --refs PATH (repeatable),
  *         --pool-layers LIST, --candidates N, --tensor-log FILE, -q
  *
  * @status Active
@@ -71,6 +72,7 @@ typedef struct {
     int self_check;
     int measure;
     int no_predict;
+    int no_grid;
     const char *tensor_log;
     int quiet;
     ingot_policy policy;
@@ -130,7 +132,7 @@ static int parse_options(int argc, char **argv, cli_options *o) {
                 return -1;
         } else if (!strcmp(a, "--max-version") && has_value) {
             o->max_version = atoi(argv[++i]);
-            if (o->max_version < 3 || o->max_version > 6)
+            if (o->max_version < 3 || o->max_version > 7)
                 return -1;
         } else if (!strcmp(a, "--search-layers") && has_value) {
             o->search_layers = atol(argv[++i]);
@@ -172,6 +174,8 @@ static int parse_options(int argc, char **argv, cli_options *o) {
             o->measure = 1;
         } else if (!strcmp(a, "--no-predict")) {
             o->no_predict = 1;
+        } else if (!strcmp(a, "--no-grid")) {
+            o->no_grid = 1;
         } else if (!strcmp(a, "--tensor-log") && has_value) {
             o->tensor_log = argv[++i];
         } else if (!strcmp(a, "-q")) {
@@ -408,6 +412,7 @@ static int cmd_encode(const cli_options *o) {
                                 .base_sha256 = o->has_base_sha256 ? o->base_sha256 : NULL,
                                 .self_check = o->self_check,
                                 .no_predict = o->no_predict,
+                                .no_grid = o->no_grid,
                                 .max_version = o->max_version,
                                 .refs = refs,
                                 .pool_layers = o->pool_layer_count >= 0 ? o->pool_layers : NULL,
@@ -610,8 +615,10 @@ static void usage(void) {
             "                            a full round-trip check that needs no disk)\n"
             "       --policy auto|plain|delta   encode mode policy (default auto)\n"
             "       --no-predict         encode: no cross-tensor prediction (a version 2 file)\n"
-            "       --max-version 3..6   encode: newest format (default 6: given-base Q8_0 deltas;\n"
-            "                            5: match mode with 3-D tensors)\n"
+            "       --no-grid            encode: no source-grid Q8_0 (skips the probe and the\n"
+            "                            per-slab scale search of NVFP4 / MX released models)\n"
+            "       --max-version 3..7   encode: newest format (default 7: source-grid Q8_0;\n"
+            "                            6: given-base Q8_0 deltas; 5: match mode with 3-D tensors)\n"
             "       --refs PATH          earlier files of the model (match sources outside this\n"
             "                            file; encode and decode; repeat)\n"
             "       --pool-layers LIST   encode: match pool layer offsets (default 1,16)\n"

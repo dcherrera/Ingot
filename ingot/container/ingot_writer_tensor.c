@@ -15,6 +15,8 @@
 
 #include "ingot/codec/ingot_delta.h"
 #include "ingot/codec/ingot_plain.h"
+#include "ingot/codec/ingot_q8.h"
+#include "ingot/codec/ingot_q8grid.h"
 #include "ingot/codec/ingot_qtensor.h"
 #include "ingot/codec/ingot_tensor_codec.h"
 #include "ingot/core/ingot_error.h"
@@ -154,6 +156,34 @@ static int choose_given(const ingot_encode_options *opt, const ingot_entry *e,
     return 0;
 }
 
+/* Q8_0 without a base: each source form the probe finds is planned (slabs = a 3-D tensor's leading
+ * dimension), and replaces the current plan (c->quant) if smaller. */
+static int choose_grid(const ingot_encode_options *opt, const ingot_entry *e,
+                       const uint8_t *data, uint64_t rows, uint64_t cols, coding_choice *c) {
+    uint64_t slab_rows = e->ndim >= 3 && e->shape[e->ndim - 2] ? e->shape[e->ndim - 2] : rows;
+    uint32_t forms = ingot_q8grid_detect(data, rows * (cols / INGOT_Q8_BLOCK));
+    static const uint32_t FORMS[2] = {INGOT_Q8GRID_FORM_NVFP4, INGOT_Q8GRID_FORM_MX};
+    int rc = 0;
+    for (int k = 0; !rc && k < 2; k++) {
+        if (!(forms & (1u << FORMS[k])) || rows % slab_rows)
+            continue;
+        ingot_qtensor_plan *grid = NULL;
+        rc = ingot_qtensor_plan_create_grid(e->dtype, data, rows / slab_rows, slab_rows, cols,
+                                            FORMS[k], opt->threads, &grid);
+        if (rc)
+            break;
+        uint64_t bytes = INGOT_PAYLOAD_FRAME_BYTES + ingot_qtensor_plan_bytes(grid);
+        if (bytes >= c->bytes) {
+            ingot_qtensor_plan_free(grid);
+            continue;
+        }
+        ingot_qtensor_plan_free(c->quant);
+        c->quant = grid;
+        consider(c, INGOT_MODE_QUANT_GRID, bytes, 0);
+    }
+    return rc;
+}
+
 static int choose_quant(const ingot_encode_options *opt, ingot_entry *e, const uint8_t *data,
                         const uint8_t *base, coding_choice *c) {
     uint64_t rows = 0, cols = 0;
@@ -172,6 +202,9 @@ static int choose_quant(const ingot_encode_options *opt, ingot_entry *e, const u
     if (!rc && base && ingot_encode_allows_given(opt) &&
         ingot_qtensor_fits(INGOT_MODE_QUANT_GIVEN, e->dtype, cols))
         rc = choose_given(opt, e, data, base, rows, cols, c);
+    if (!rc && !base && ingot_encode_allows_grid(opt) &&
+        ingot_qtensor_fits(INGOT_MODE_QUANT_GRID, e->dtype, cols))
+        rc = choose_grid(opt, e, data, rows, cols, c);
     return rc;
 }
 
