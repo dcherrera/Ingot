@@ -284,14 +284,16 @@ static void test_magic_and_version_not_name(void) {
     remove(DIR "/v3.rebuilt.safetensors");
     ASSERT_INT_EQ(0, rebuild_with_base(DIR "/v3.ingot", NULL, DIR "/v3.rebuilt.safetensors"));
     ASSERT_TRUE(test_files_equal(DIR "/base.safetensors", DIR "/v3.rebuilt.safetensors"));
-    ASSERT_INT_EQ(0, test_copy_flipped(BASE_INGOT, DIR "/v7.ingot", 4, 0x05, -1)); /* 2 -> 7 */
+    ASSERT_INT_EQ(0, test_copy_flipped(BASE_INGOT, DIR "/v8.ingot", 4, 0x0A, -1)); /* 2 -> 8 */
     r = NULL;
-    ASSERT_INT_EQ(-INGOT_EUNSUPPORTED, ingot_reader_open(DIR "/v7.ingot", &r));
-    ASSERT_INT_EQ(-INGOT_EUNSUPPORTED, rebuild_with_base(DIR "/v7.ingot", NULL,
+    ASSERT_INT_EQ(-INGOT_EUNSUPPORTED, ingot_reader_open(DIR "/v8.ingot", &r));
+    ASSERT_INT_EQ(-INGOT_EUNSUPPORTED, rebuild_with_base(DIR "/v8.ingot", NULL,
                                                          DIR "/x.safetensors"));
-    ASSERT_INT_EQ(1, ingot_reader_probe(DIR "/v7.ingot", &version));
-    ASSERT_INT_EQ(7, (int)version);
-    /* a version 2 file relabelled 4, 5 or 6 lacks the directory tail */
+    ASSERT_INT_EQ(1, ingot_reader_probe(DIR "/v8.ingot", &version));
+    ASSERT_INT_EQ(8, (int)version);
+    /* a version 2 file relabelled 4 to 7 lacks the directory tail */
+    ASSERT_INT_EQ(0, test_copy_flipped(BASE_INGOT, DIR "/v7.ingot", 4, 0x05, -1)); /* 2 -> 7 */
+    ASSERT_INT_EQ(-INGOT_EFORMAT, ingot_reader_open(DIR "/v7.ingot", &r));
     ASSERT_INT_EQ(0, test_copy_flipped(BASE_INGOT, DIR "/v6.ingot", 4, 0x04, -1)); /* 2 -> 6 */
     ASSERT_INT_EQ(-INGOT_EFORMAT, ingot_reader_open(DIR "/v6.ingot", &r));
     ASSERT_INT_EQ(0, test_copy_flipped(BASE_INGOT, DIR "/v4.ingot", 4, 0x06, -1)); /* 2 -> 4 */

@@ -23,6 +23,14 @@
 extern "C" {
 #endif
 
+/** Per-tensor parameters of the source-grid coder (mode QUANT_GRID), from the payload prefix. */
+typedef struct {
+    uint32_t form;      /* INGOT_Q8GRID_FORM_* (ingot_q8grid.h) */
+    uint64_t slab_rows; /* rows per slab (one scale T each) */
+    uint64_t slabs;     /* slabs * slab_rows = the tensor's rows */
+    const float *t;     /* form NVFP4: T of each slab; else NULL */
+} ingot_qgrid_params;
+
 /** The rows of one coded block. */
 typedef struct {
     const uint8_t *src;   /* target bytes of the rows (count / encode), else NULL */
@@ -33,6 +41,8 @@ typedef struct {
     uint32_t block_weights; /* ggml block geometry */
     uint32_t block_bytes;
     void *scratch;        /* scratch_bytes(cols) bytes, owned by the caller */
+    uint64_t row0;        /* index of the first row in the tensor */
+    const ingot_qgrid_params *grid; /* mode QUANT_GRID, else NULL */
 } ingot_qrows;
 
 /** One type coder. */
@@ -76,6 +86,15 @@ const ingot_qtype *ingot_blockdelta_qtype(void);
  * Thread-safe: yes   Reentrant: yes   Signal-safe: yes
  */
 const ingot_qtype *ingot_q8_given_qtype(void);
+
+/**
+ * Q8_0 source-grid coder (ingot_q8grid.c, mode QUANT_GRID) of form INGOT_Q8GRID_FORM_*, else NULL:
+ * a block rebuilt from its low-bit source (NVFP4 groups or an MX block amax) is flagged and coded
+ * as the source's symbols; any other block is coded as mode 3 codes it (escape).
+ *
+ * Thread-safe: yes   Reentrant: yes   Signal-safe: yes
+ */
+const ingot_qtype *ingot_q8grid_qtype(uint32_t form);
 
 #ifdef __cplusplus
 }

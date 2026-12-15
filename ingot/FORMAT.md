@@ -1,4 +1,4 @@
-# .ingot format, version 6
+# .ingot format, version 7
 
 Exact (lossless) storage of a safetensors or GGUF file. Decoding gives back every tensor
 bit-identical and the whole source file byte-identical (same SHA-256). All integers are
@@ -19,13 +19,15 @@ the files already rebuilt); the directory tail lists every source, so the decode
 hold before it reaches the payloads. Version 5 lets a match entry, and a source it names, be a
 3-D tensor (see Mode 7); nothing else changes. Version 6 adds mode 8 (a fine-tune's Q8_0 tensor
 coded against its base's) and always has the directory tail (empty when nothing is matched).
+Version 7 adds mode 9 (a Q8_0 tensor converted from a low-bit release, coded as the release's
+values) and also always has the tail.
 
 ## File
 
 | Offset | Type | Field |
 |---|---|---|
 | 0 | u8[4] | magic `INGT` |
-| 4 | u32 | format version: 6 if it has a mode 8 entry, else 5 if a match entry or one of its sources is a 3-D tensor, else 4 if the file has match targets (a directory tail), else 3 if it has a mode 6 entry or payloads out of source order, else 2 (same header; readers refuse versions they do not know) |
+| 4 | u32 | format version: 7 if it has a mode 9 entry, else 6 if it has a mode 8 entry, else 5 if a match entry or one of its sources is a 3-D tensor, else 4 if the file has match targets (a directory tail), else 3 if it has a mode 6 entry or payloads out of source order, else 2 (same header; readers refuse versions they do not know) |
 | 8 | u32 | entry count |
 | 12 | u32 | source kind: 1 safetensors, 2 GGUF |
 | 16 | u64 | source header offset (= 144) |
@@ -41,7 +43,9 @@ coded against its base's) and always has the directory tail (empty when nothing 
 
 Then the source header region verbatim (safetensors: 8-byte length + JSON; GGUF: everything
 before the tensor data, alignment padding included), padded to 8; then the directory, padded to
-8; then one payload per entry in entry order, each starting 8-aligned.
+8; then one payload per entry in entry order, each starting 8-aligned. A writer may leave zero
+bytes between the directory and the first payload (the reference writer reserves 8 for a version 7
+tail it may not need); readers go by the payload offsets.
 
 Readers refuse a header whose source header or directory lies outside `this file's size`, whose
 directory is larger than 256 MiB (`INGOT_MAX_DIR_BYTES`; real directories take ~150 bytes per
@@ -54,7 +58,7 @@ allocating anything sized from those fields. The writer refuses to write such a 
 |---|---|
 | u16, u8[n] | name length, name (empty = filler bytes between or after tensors) |
 | u8 | dtype: 0 other, 1 BF16, 2 F16, 3 F32, 4 F64, 5 I8, 6 U8, 7 I16, 8 U16, 9 I32, 10 U32, 11 I64, 12 U64, 13 BOOL; 64 + ggml type for other GGUF types (72 = Q8_0, 75..78 = Q3_K..Q6_K) |
-| u8 | mode: 0 raw, 1 plain, 2 delta, 3 quant, 4 quant delta, 5 block delta, 6 predict (version 3 and later), 7 match (version 4; 3-D tensors: version 5), 8 quant given (version 6); a mode newer than the file version is refused as unsupported |
+| u8 | mode: 0 raw, 1 plain, 2 delta, 3 quant, 4 quant delta, 5 block delta, 6 predict (version 3 and later), 7 match (version 4; 3-D tensors: version 5), 8 quant given (version 6), 9 quant grid (version 7); a mode newer than the file version is refused as unsupported |
 | u8 | ndim (≤ 8), u8 zero |
 | u64[ndim] | shape, row-major (the last dimension is contiguous; GGUF dims are listed reversed) |
 | u64 ×6 | source offset, source size, payload offset, payload size, hash, base hash |
@@ -205,6 +209,42 @@ hmask bit, 0..7; Q4_K 0..15; Q5_K 0..31; Q6_K 0..63). Sub-block k holds weights
   length of the previous residual's magnitude in the block (0 for k = 0). A code outside
   [−128, 127] is corrupt.
 
+**Mode 9, quant grid** (Q8_0, version 7). llama.cpp converts a model released in NVFP4 or
+MXFP8 by dequantizing the release to BF16 and quantizing that with ggml's reference Q8_0, so
+most blocks are a function of the release's low-bit values. Those blocks are coded as the values;
+any other block (escaped) is coded as mode 3 codes it.
+
+Prefix: the modes 3–5 prefix (flags 0, no row access), then `u32 form (1 NVFP4, 2 MX), u32 0,
+u64 slab_rows, u64 slabs`, form 1: `f32 T[slabs]`; pad to 8; then the tables. `slabs ·
+slab_rows` = rows (the reference writer: a 3-D tensor's leading dimension, else one slab). Readers
+refuse another form, slabs that do not tile the rows, and a T that is negative (−0 included), not
+finite, or gives a table entry (below) that is not finite in BF16.
+
+Contexts: 2 flags (alphabet 2), the 12 mode 3 Q8_0 contexts (2 scale, 1 fp16 step, 1 position,
+8 codes); form 1: 1 S (127), 127 v (16; context = S); form 2: 1 E (256), 1 M (8), 8 codes (256;
+context = M). Per row of a coded block:
+- Pass 1, each ggml block in row order: a flag (context = the previous flag in the row, 0 at its
+  start), 1 = on the source grid:
+  - Form 1: S0, S1, the e4m3 codes of the block's two 16-weight groups (0 = an all-zero group),
+    then for each group with S ≠ 0 its 16 values v = sign << 3 | e2m1 index in context S (a group
+    with S = 0 has v = 0). The block is rebuilt with T of its row's slab (row / slab_rows) by
+    IEEE binary32 operations, each rounded to nearest even: table
+    `w[S][m] = bf16(f32(e2m1[m] · e4m3[S]) · T)` (e2m1 = 0, .5, 1, 1.5, 2, 3, 4, 6; e4m3 code
+    8e + m = (1 + m/8)·2^(e−7) for e > 0, m·2^−9 for e = 0); weight = ±w[S][v & 7] (− if v & 8);
+    amax = the largest |weight|; d = f32(amax / 127); id = d ≠ 0 ? f32(1 / d) : 0 (an infinite id
+    is corrupt); code = roundf(weight · id) (half away from zero); the block's scale is fp16(d),
+    mode 3's scale of the BF16 amax.
+  - Form 2: E (alphabet 256), M (8), then the 32 codes as bytes (code + 256 mod 256) in context M;
+    the scale is mode 3's scale of the BF16 amax `E << 7 | M << 4` (E = 255 is corrupt).
+  - 0 = escaped: the scale as mode 3 codes it (context 0 for the row's first block, else 1; the
+    refs follow the escaped blocks of the coded block).
+- Pass 2: each escaped block's position, sign bit and codes as mode 3, in the code context of its
+  scale against the median of all the row's scales.
+
+The encoder's search for T (from the block amaxes; it may find a power-of-two twin of the
+release's own scale) and its choice of form are not part of the format. It codes a tensor in
+mode 9 only when that is smaller than mode 3.
+
 **Mode 5, block delta** (any ggml type with known geometry; same type and shape as the base).
 Unit = the ggml block, or 32 / block_weights blocks when a block holds fewer than 32 weights and
 cols is a multiple of 32. Per unit: a base flag (contexts 0..1); a differing unit's bytes go raw,
@@ -310,7 +350,7 @@ directory tail's list for the entry.
 
 The encoder's search (which partners, K, E, C, classes) is not part of the format.
 
-## Directory tail (versions 4 to 6)
+## Directory tail (versions 4 to 7)
 
 After the directory entries, inside `directory size`:
 `u32 R`, R external refs `{u16 name length, name, u8 dtype, u8 ndim, u16 0, u64 shape[ndim],
@@ -327,7 +367,7 @@ Version 1 files (safetensors only, plain / delta / raw) put the directory at the
 64-byte header (no source kind, digests or base fields) and payloads without the frame.
 Readers still decode them by random access; they cannot be streamed.
 
-## Not in version 6
+## Not in version 7
 
 F16/F32 entropy coding, chained deltas (a delta base must be a model file or a plain/raw/quant
 .ingot entry), a row × column scale context for BF16 (measured: −0.003 to −0.025 bits/weight for

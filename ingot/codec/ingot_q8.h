@@ -18,6 +18,8 @@
 
 #include <stdint.h>
 
+#include "ingot/codec/ingot_fcoder.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -49,6 +51,51 @@ int ingot_q8_amax_of_scale(uint16_t d16, uint16_t *amax);
  * Thread-safe: yes   Reentrant: yes   Signal-safe: yes
  */
 int ingot_q8_given_predict(int qb, uint16_t db, uint16_t dt);
+
+/**
+ * Mode 3 Q8_0 fields (scale, then position + sign + codes), shared with the source-grid coder
+ * (ingot_q8grid.c), whose escaped blocks are coded exactly as mode 3 codes a block. Contexts, from
+ * `first`: 2 scale, 1 fp16 step, 1 position, 8 codes (ingot_q8_fields_model declares them). The
+ * refs follow every block whose scale goes through ingot_q8_fields_scale; init sets them to 0.
+ */
+typedef struct {
+    uint32_t ctx_scale, ctx_fp16, ctx_pos, ctx_code;
+    int32_t ref_amax; /* BF16 amax of the previous coded block (reachable ones) */
+    int32_t ref_fp16; /* ordered fp16 scale of the previous coded block */
+} ingot_q8_fields;
+
+/**
+ * Context ids from `first`, refs 0; declare the 12 contexts (alphabets as mode 3).
+ *
+ * Thread-safe: yes (caller-owned state)   Reentrant: yes   Signal-safe: yes
+ */
+void ingot_q8_fields_init(ingot_q8_fields *f, uint32_t first);
+int ingot_q8_fields_model(ingot_fc_model *m);
+
+/**
+ * Code a block's fp16 scale d16 (ignored when decoding); returns it. first_in_row selects scale
+ * context 0, else 1.
+ *
+ * Thread-safe: yes (caller-owned state)   Reentrant: yes   Signal-safe: yes
+ */
+uint16_t ingot_q8_fields_scale(ingot_fcoder *c, ingot_q8_fields *f, int first_in_row,
+                               uint16_t d16);
+
+/**
+ * Code a block's codes in the code context of d16 against the row median (src_block: the 34
+ * bytes when encoding, else NULL; dst_block: written when decoding, else NULL).
+ *
+ * Thread-safe: yes (caller-owned state)   Reentrant: yes   Signal-safe: yes
+ */
+void ingot_q8_fields_codes(ingot_fcoder *c, const ingot_q8_fields *f, uint16_t d16,
+                           uint16_t median, const uint8_t *src_block, uint8_t *dst_block);
+
+/**
+ * The (n/2)-th smallest of n scales (sorted: n scratch entries).
+ *
+ * Thread-safe: yes   Reentrant: yes   Signal-safe: yes
+ */
+uint16_t ingot_q8_row_median(const uint16_t *d16, uint16_t *sorted, uint64_t n);
 
 /**
  * Device image of a Q8_0 row access payload's tables (a device decoder's lookups; the device

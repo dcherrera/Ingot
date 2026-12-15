@@ -264,7 +264,7 @@ static void test_flipped_payload_byte_fails(void) {
 }
 
 /* Mode QUANT_GIVEN in a file labelled version 5 is refused as unsupported (and a version 5
- * reader refuses version 6 by its number: test_ingot_container, version 7 here). */
+ * reader refuses version 6 by its number: test_ingot_container, version 8 there). */
 static void test_mode_needs_version_6(void) {
     ASSERT_INT_EQ(0, test_copy_flipped(TUNE_INGOT, DIR "/v5.ingot", 4, 0x03, -1)); /* 6 -> 5 */
     ingot_reader *r = NULL;

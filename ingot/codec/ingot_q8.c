@@ -158,13 +158,12 @@ typedef struct {
     uint16_t *sorted;
     uint8_t *same;
     uint64_t blocks;
-    uint32_t ctx_flag, ctx_scale, ctx_fp16, ctx_pos, ctx_code;
-    int32_t ref_amax; /* BF16 amax of the previous coded block (reachable ones) */
-    int32_t ref_fp16; /* ordered fp16 scale of the previous coded block */
+    uint32_t ctx_flag;
+    ingot_q8_fields f;
 } q8_row;
 
 /* One coded block's scale: a step of its BF16 amax, or (escape) a step of the fp16 pattern. */
-static uint16_t code_scale(ingot_fcoder *c, q8_row *w, uint32_t ctx, uint16_t d16) {
+static uint16_t code_scale(ingot_fcoder *c, ingot_q8_fields *w, uint32_t ctx, uint16_t d16) {
     ingot_step_code sc = {SCALE_ESCAPE, 0, 0};
     if (ingot_fc_encoding(c) && AMAX_OF[d16] != NO_AMAX)
         sc = ingot_step_encode((int32_t)AMAX_OF[d16] - w->ref_amax);
@@ -210,7 +209,7 @@ static void code_row_scales(ingot_fcoder *c, const ingot_qrows *q, uint64_t r, q
             continue;
         }
         uint16_t d = ingot_fc_encoding(c) ? load16(q->src + at) : 0;
-        w->d16[b] = code_scale(c, w, w->ctx_scale + (b != 0), d);
+        w->d16[b] = code_scale(c, &w->f, w->f.ctx_scale + (b != 0), d);
         if (q->dst)
             store16(q->dst + at, w->d16[b]);
     }
@@ -228,9 +227,11 @@ static uint32_t code_context(uint16_t d16, uint16_t median) {
     return (uint32_t)(k < 0 ? 0 : k >= CODE_CONTEXTS ? CODE_CONTEXTS - 1 : k);
 }
 
-static void code_block_codes(ingot_fcoder *c, const ingot_qrows *q, uint64_t at, uint32_t ctx,
-                             const q8_row *w) {
-    const int8_t *src = ingot_fc_encoding(c) ? (const int8_t *)(q->src + at + 2) : NULL;
+/* The codes of one block (src: its 34 bytes when encoding, else NULL; dst: its 34 bytes when
+ * decoding, else NULL). */
+static void code_block_codes(ingot_fcoder *c, const uint8_t *src_block, uint8_t *dst_block,
+                             uint32_t ctx, const ingot_q8_fields *w) {
+    const int8_t *src = ingot_fc_encoding(c) ? (const int8_t *)(src_block + 2) : NULL;
     uint32_t pos = INGOT_Q8_BLOCK;
     for (uint32_t k = 0; src && k < INGOT_Q8_BLOCK && pos == INGOT_Q8_BLOCK; k++)
         if (src[k] == 127 || src[k] == -127)
@@ -243,12 +244,12 @@ static void code_block_codes(ingot_fcoder *c, const ingot_qrows *q, uint64_t at,
         if (k != pos)
             sym[n++] = src ? (uint32_t)(src[k] + 128) : 0;
     ingot_fc_syms(c, w->ctx_code + ctx, sym, n);
-    if (!q->dst)
+    if (!dst_block)
         return;
     uint8_t codes[INGOT_Q8_BLOCK];
     for (uint32_t k = 0, i = 0; k < INGOT_Q8_BLOCK; k++)
         codes[k] = (uint8_t)(k == pos ? (negative ? -127 : 127) : (int)sym[i++] - 128);
-    memcpy(q->dst + at + 2, codes, sizeof(codes));
+    memcpy(dst_block + 2, codes, sizeof(codes));
 }
 
 static void q8_code(ingot_fcoder *c, const ingot_qrows *q) {
@@ -256,24 +257,44 @@ static void q8_code(ingot_fcoder *c, const ingot_qrows *q) {
     w.d16 = q->scratch;
     w.sorted = w.d16 + w.blocks;
     w.same = (uint8_t *)(w.sorted + w.blocks);
-    uint32_t off = q->base ? FLAG_CONTEXTS : 0;
     w.ctx_flag = 0;
-    w.ctx_scale = off;
-    w.ctx_fp16 = off + SCALE_CONTEXTS;
-    w.ctx_pos = off + SCALE_CONTEXTS + 1;
-    w.ctx_code = off + SCALE_CONTEXTS + 2;
+    ingot_q8_fields_init(&w.f, q->base ? FLAG_CONTEXTS : 0);
     for (uint64_t r = 0; r < q->rows && !c->err; r++) {
         code_row_scales(c, q, r, &w);
-        memcpy(w.sorted, w.d16, w.blocks * sizeof(*w.sorted));
-        qsort(w.sorted, w.blocks, sizeof(*w.sorted), compare_u16);
-        uint16_t median = w.sorted[w.blocks / 2];
+        uint16_t median = ingot_q8_row_median(w.d16, w.sorted, w.blocks);
         for (uint64_t b = 0; b < w.blocks; b++) {
             if (w.same[b])
                 continue;
             uint64_t at = (r * w.blocks + b) * INGOT_Q8_BLOCK_BYTES;
-            code_block_codes(c, q, at, code_context(w.d16[b], median), &w);
+            code_block_codes(c, q->src ? q->src + at : NULL, q->dst ? q->dst + at : NULL,
+                             code_context(w.d16[b], median), &w.f);
         }
     }
+}
+
+void ingot_q8_fields_init(ingot_q8_fields *f, uint32_t first) {
+    *f = (ingot_q8_fields){.ctx_scale = first,
+                           .ctx_fp16 = first + SCALE_CONTEXTS,
+                           .ctx_pos = first + SCALE_CONTEXTS + 1,
+                           .ctx_code = first + SCALE_CONTEXTS + 2};
+}
+
+int ingot_q8_fields_model(ingot_fc_model *m) { return q8_model(m, 0); }
+
+uint16_t ingot_q8_fields_scale(ingot_fcoder *c, ingot_q8_fields *f, int first_in_row,
+                               uint16_t d16) {
+    return code_scale(c, f, f->ctx_scale + (first_in_row ? 0u : 1u), d16);
+}
+
+void ingot_q8_fields_codes(ingot_fcoder *c, const ingot_q8_fields *f, uint16_t d16,
+                           uint16_t median, const uint8_t *src_block, uint8_t *dst_block) {
+    code_block_codes(c, src_block, dst_block, code_context(d16, median), f);
+}
+
+uint16_t ingot_q8_row_median(const uint16_t *d16, uint16_t *sorted, uint64_t n) {
+    memcpy(sorted, d16, n * sizeof(*sorted));
+    qsort(sorted, n, sizeof(*sorted), compare_u16);
+    return sorted[n / 2];
 }
 
 static const ingot_qtype Q8_TYPE = {q8_scratch_bytes, q8_model, q8_code};

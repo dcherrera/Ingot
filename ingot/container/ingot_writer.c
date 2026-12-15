@@ -61,6 +61,8 @@ typedef struct {
     int64_t v2_saved; /* padded payload bytes predict saved over the best other modes */
     ingot_match_writer *match; /* match mode (version 4), or NULL */
     size_t tail_bytes;         /* reserved for the version 4 directory tail */
+    size_t grid_spare;         /* zero bytes after the directory: an empty tail if a source-grid
+                                  tensor (version 7) is chosen, else a gap before the payloads */
 } entry_list;
 
 static ingot_entry *entry_push(entry_list *l) {
@@ -485,6 +487,25 @@ static void reserve_given_tail(const ingot_encode_options *opt, entry_list *l) {
         }
 }
 
+/* A file that may hold a source-grid Q8_0 tensor (version 7, which has the directory tail) leaves
+ * room for an empty tail after the directory; whether it becomes the tail is known at the end. */
+static void reserve_grid_spare(const ingot_encode_options *opt, entry_list *l) {
+    if (l->tail_bytes || !ingot_encode_allows_grid(opt))
+        return;
+    for (size_t i = 0; i < l->count; i++)
+        if ((int)l->items[i].dtype == INGOT_DTYPE_GGML + INGOT_GGML_Q8_0) {
+            l->grid_spare = EMPTY_TAIL_BYTES;
+            return;
+        }
+}
+
+static int uses_grid(const entry_list *l) {
+    for (size_t k = 0; k < l->count; k++)
+        if (l->items[k].mode == INGOT_MODE_QUANT_GRID)
+            return 1;
+    return 0;
+}
+
 static int write_directory(ingot_sink *s, const entry_list *l, uint64_t at, uint64_t size) {
     uint8_t *dir = malloc((size_t)(size ? size : 1));
     if (!dir)
@@ -518,10 +539,12 @@ static int uses_base(const entry_list *l) {
     return 0;
 }
 
-/* The oldest version that holds the file: 6 for a given-base Q8_0 tensor, 5 for a 3-D match
- * tensor or source, 4 for match targets (the directory has a tail), 3 for a predicted tensor or
- * payloads out of source order. */
+/* The oldest version that holds the file: 7 for a source-grid Q8_0 tensor, 6 for a given-base
+ * Q8_0 tensor, 5 for a 3-D match tensor or source, 4 for match targets (the directory has a
+ * tail), 3 for a predicted tensor or payloads out of source order. */
 static uint32_t file_version(const entry_list *l) {
+    if (uses_grid(l))
+        return 7;
     for (size_t k = 0; k < l->count; k++)
         if (l->items[k].mode == INGOT_MODE_QUANT_GIVEN)
             return 6;
@@ -581,7 +604,7 @@ static int write_front(const ingot_layout *layout, const entry_list *l, encode_i
     if (!rc)
         rc = ingot_sink_pad(&io->sink, 8);
     h->dir_offset = io->sink.pos;
-    for (uint64_t left = h->dir_size; !rc && left;) {
+    for (uint64_t left = h->dir_size + l->grid_spare; !rc && left;) {
         size_t n = (size_t)(left < sizeof(zeros) ? left : sizeof(zeros));
         rc = ingot_sink_write(&io->sink, zeros, n); /* the directory goes here at the end */
         left -= n;
@@ -604,6 +627,10 @@ static int encode_all(const ingot_encode_options *opt, const ingot_layout *layou
         rc = -INGOT_EFORMAT; /* a dependent whose partners never came */
     if (!rc)
         rc = finish_identity(opt, io, l, h);
+    if (!rc && l->grid_spare && uses_grid(l)) { /* the spare becomes the (empty) tail */
+        l->tail_bytes = l->grid_spare;
+        h->dir_size += l->grid_spare;
+    }
     if (!rc)
         rc = write_directory(&io->sink, l, h->dir_offset, h->dir_size);
     h->file_size = io->sink.pos;
@@ -663,6 +690,8 @@ int ingot_encode_input(ingot_input *src, const char *dst_path, const ingot_encod
         rc = plan_entries(opt, layout, &list);
     if (!rc)
         reserve_given_tail(opt, &list);
+    if (!rc)
+        reserve_grid_spare(opt, &list);
     if (!rc && !dst_path) {
         io.sink.fd = INGOT_SINK_DISCARD; /* sizing run: nothing is written */
     } else if (!rc) {

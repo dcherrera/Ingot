@@ -53,9 +53,9 @@ cp "$N/m.safetensors.ingot" "$N/blob"
 check "renamed file still verifies" "$INGOT" verify "$N/blob" "$N/orig.safetensors"
 refuse "decode without .ingot suffix needs DST" "$INGOT" decode "$N/blob"
 check "renamed file decodes with DST" "$INGOT" decode "$N/blob" "$N/blob.safetensors"
-printf '\007' | dd of="$N/blob" bs=1 seek=4 conv=notrunc 2>/dev/null   # version 2 -> 7
+printf '\010' | dd of="$N/blob" bs=1 seek=4 conv=notrunc 2>/dev/null   # version 2 -> 8
 refuse "unknown format version refused" "$INGOT" verify "$N/blob"
-check "unknown version is named" grep -q "unsupported .ingot format version 7" \
+check "unknown version is named" grep -q "unsupported .ingot format version 8" \
     <("$INGOT" info "$N/blob" 2>&1)
 check "non-ingot file is named" grep -q "not an .ingot file" \
     <("$INGOT" info "$N/orig.safetensors" 2>&1)

@@ -2,9 +2,9 @@
 /* Copyright (C) 2026 David (Corey) Herrera */
 /**
  * @file   ingot_qtensor.h
- * @brief  Quantized-tensor payloads (modes QUANT, QUANT_DELTA, BLOCK_DELTA): a GGUF tensor of
- *         ggml blocks coded by its type coder (ingot_qtype.h), optionally against the same
- *         tensor of a base model. Plan + encode on the writer side; a block decoder on the reader
+ * @brief  Quantized-tensor payloads (modes QUANT, QUANT_DELTA, BLOCK_DELTA, QUANT_GIVEN,
+ *         QUANT_GRID): a GGUF tensor of ggml blocks coded by its type coder (ingot_qtype.h),
+ *         optionally against the same tensor of a base model. Plan + encode on the writer side; a block decoder on the reader
  *         side (random access and streaming).
  *
  * @status Active
@@ -16,7 +16,8 @@
  * independent. Payload prefix (after the version 2 frame, little-endian):
  *   u32 ggml_type, u32 flags (bit 0: base, bit 1: row access), u64 rows, u64 cols,
  *   u64 rows_per_block, u64 block_count, u32 context_count, u32 group_rows (0 without row
- *   access), context_count rANS tables, pad to 8.
+ *   access), [mode QUANT_GRID: u32 form, u32 0, u64 slab_rows, u64 slabs, form NVFP4: f32 T per
+ *   slab, pad to 8], context_count rANS tables, pad to 8.
  *
  * Row access (mode QUANT): a coded block's rows are coded in groups of group_rows, each group its
  * own one-lane stream with raw bits inline (ingot_fc_begin_encode_row), so one row decodes from
@@ -76,6 +77,21 @@ typedef struct ingot_qtensor_plan ingot_qtensor_plan;
 int ingot_qtensor_plan_create(ingot_mode mode, ingot_dtype dtype, const uint8_t *data,
                               const uint8_t *base, uint64_t rows, uint64_t cols, int threads,
                               ingot_qtensor_plan **out);
+
+/**
+ * Plan mode QUANT_GRID (Q8_0 from a low-bit source, ingot_q8grid.h) of form INGOT_Q8GRID_FORM_*:
+ * the tensor is `slabs` slabs of slab_rows rows (a 3-D tensor's leading dimension); form NVFP4
+ * searches each slab's scale T first (ingot_q8grid_search, slabs in parallel). Blocks the form
+ * does not rebuild are escaped (mode 3 fields), so any Q8_0 tensor codes exactly; whether it is
+ * smaller than mode QUANT is for the caller to compare.
+ *
+ * @return 0, -INGOT_EINVAL (not Q8_0, or the shape does not fit), -INGOT_ENOMEM
+ *
+ * Thread-safe: yes   Reentrant: yes   Signal-safe: no
+ */
+int ingot_qtensor_plan_create_grid(ingot_dtype dtype, const uint8_t *data, uint64_t slabs,
+                                   uint64_t slab_rows, uint64_t cols, uint32_t form, int threads,
+                                   ingot_qtensor_plan **out);
 
 /**
  * Payload size (after the frame) within a few bytes per block; bytes before the block area;

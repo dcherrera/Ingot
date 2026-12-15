@@ -14,6 +14,13 @@ original file (same sha256).
   the same layer. Version 5 also takes fused 3-D expert tensors `[experts, rows, cols]` (as the
   matrix `[experts * rows, cols]`) as targets and sources; a file without one is still version 4.
 - **GGUF Q8_0:** ~7.9 instead of 8.5. The scales are coded as the BF16 values they came from.
+  Version 7 (quant grid) codes a Q8_0 tensor converted from a model released in NVFP4 or MXFP8
+  as the release's low-bit values plus one f32 scale per expert; blocks off that grid are coded
+  as in mode 3. The encoder finds which tensors qualify. A file without such a tensor is still
+  version 2. Measured on Inkling-2-Mini Q8_0 (27.8 GB), round trip exact (whole-file sha256):
+  4.75 bits per weight for the whole file (mode 3: 6.75); NVFP4 experts 4.14 (mode 3: 6.52), MX
+  experts 6.29 (7.24). One core of a shared Xeon E5440: decode 45 MB/s (mode 3: 50; grid
+  tensors 0.91× mode 3), encode 7.3 h (mode 3: 25 min; most of it the per-expert scale search).
 - **GGUF K-quants:** a few percent smaller (the scale and code fields are coded).
 - **Fine-tunes:** a fine-tune of a model you already have can be stored as a delta against it,
   often a small fraction of the file. Version 6 codes a GGUF Q8_0 fine-tune given its base: each

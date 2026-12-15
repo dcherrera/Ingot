@@ -71,8 +71,9 @@ typedef struct {
                                     INGOT_POLICY_PLAIN implies it */
     int exact_v2;                /* also encode a predicted tensor's best other mode (into
                                     nothing) so v2 sizes are exact, not estimates */
-    int max_version;             /* newest format version to write: 0 or 6 = everything (version 6
-                                    when a given-base Q8_0 tensor is used); 5 = match mode, 3-D
+    int max_version;             /* newest format version to write: 0 or 7 = everything (version 7
+                                    when a source-grid Q8_0 tensor is used); 6 = given-base Q8_0
+                                    (version 6 when one is used); 5 = match mode, 3-D
                                     tensors included (version 5 when one is used); 4 = match
                                     mode for 2-D tensors only; 3 = same-unit predict mode only */
     ingot_base_set *refs;        /* earlier files of the same model (match sources outside this
@@ -96,6 +97,8 @@ typedef struct {
                                     as embeddings): read a batch of blocks at a time, never held
                                     whole when counts are given or the input is a file */
     int row_access_count;
+    int no_grid;                 /* no source-grid Q8_0 (mode QUANT_GRID): skips the probe and
+                                    the T search */
     ingot_entry_fn entry_done;   /* optional */
     void *entry_ctx;
     ingot_progress_fn progress;  /* optional */
@@ -105,6 +108,11 @@ typedef struct {
 /* Given-base Q8_0 tensors (mode QUANT_GIVEN, version 6) are allowed by these options. */
 static inline int ingot_encode_allows_given(const ingot_encode_options *o) {
     return o->base && (o->max_version == 0 || o->max_version >= 6);
+}
+
+/* Source-grid Q8_0 tensors (mode QUANT_GRID, version 7) are allowed by these options. */
+static inline int ingot_encode_allows_grid(const ingot_encode_options *o) {
+    return !o->no_grid && (o->max_version == 0 || o->max_version >= 7);
 }
 
 /** Totals for one encoded file. */

@@ -14,7 +14,8 @@ CORE_SRC := core/ingot_error.c core/ingot_hash.c core/ingot_parallel.c core/ingo
             core/ingot_input.c core/ingot_ggml.c $(ROOT)/tt/convert/ft_sha256.c
 CODEC_SRC := codec/ingot_block.c codec/ingot_plain.c codec/ingot_delta.c codec/ingot_fcoder.c \
              codec/ingot_qtensor.c codec/ingot_q8.c codec/ingot_kquant.c \
-             codec/ingot_kquant_fields.c codec/ingot_q8_given.c \
+             codec/ingot_kquant_fields.c codec/ingot_q8_given.c codec/ingot_q8grid.c \
+             codec/ingot_q8grid_search.c \
              codec/ingot_blockdelta.c codec/ingot_predict.c codec/ingot_predict_plan.c \
              codec/ingot_match.c codec/ingot_match_plan.c codec/ingot_match_search.c \
              codec/ingot_tensor_codec.c
@@ -34,6 +35,8 @@ TESTS := $(B)/test_ingot_rans $(B)/test_ingot_codec $(B)/test_ingot_container $(
          $(B)/test_ingot_match_O0 $(B)/test_ingot_roles $(B)/test_ingot_header \
          $(B)/test_ingot_match_search \
          $(B)/test_ingot_given $(B)/test_ingot_given_red \
+         $(B)/test_ingot_grid $(B)/test_ingot_grid_red1 $(B)/test_ingot_grid_red2 \
+         $(B)/test_ingot_grid_red3 \
          $(B)/test_ingot_parallel $(B)/test_ingot_sha256 $(B)/test_ingot_sha256_portable \
          $(B)/test_ingot_cuda_reference
 
@@ -67,7 +70,7 @@ SAN := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-f
 FUZZ_CC ?= /opt/homebrew/opt/llvm/bin/clang -isysroot $(shell xcrun --show-sdk-path)
 
 .PHONY: all test clean bench its its-test its-asan its-fuzz parallel-tsan parallel-asan
-.PHONY: its2 its2-test its2-asan its2-tsan its2-fuzz its-enc-test its-enc-fuzz ingot-fuzz
+.PHONY: its2 its2-test its2-asan its2-tsan its2-fuzz its-enc-test its-enc-fuzz ingot-fuzz grid-asan grid-fuzz
 bench: $(B)/bench_ingot_qtensor $(B)/bench_ingot_plain_blocks $(B)/bench_ingot_reader $(B)/bench_ingot_sha256
 all: $(B)/ingot $(TESTS)
 
@@ -175,6 +178,13 @@ $(B)/fuzz_ingot_header: tests/fuzz_ingot_header.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(FUZZ_CC) $(subst -O2,,$(CFLAGS)) -g -O1 -fsanitize=fuzzer,address,undefined -o $@ \
 	    tests/fuzz_ingot_header.c $(LIB_SRC) $(LDLIBS)
 
+# Mode QUANT_GRID payload decoder under libFuzzer (tests/fuzz_ingot_grid.c, fuzz_ingot_grid.sh).
+$(B)/fuzz_ingot_grid: tests/fuzz_ingot_grid.c $(LIB_SRC) $(HEADERS) | $(B)
+	$(FUZZ_CC) $(subst -O2,,$(CFLAGS)) -g -O1 -fsanitize=fuzzer,address,undefined -o $@ \
+	    tests/fuzz_ingot_grid.c $(LIB_SRC) $(LDLIBS)
+
+grid-fuzz: $(B)/fuzz_ingot_grid
+
 ingot-fuzz: $(B)/fuzz_ingot_header
 
 $(B)/test_ingot_%: tests/test_ingot_%.c tests/ingot_test_files.h $(LIB_SRC) $(HEADERS) | $(B)
@@ -191,6 +201,23 @@ $(B)/test_ingot_predict_O0: tests/test_ingot_predict.c tests/ingot_test_files.h 
 $(B)/test_ingot_given_red: tests/test_ingot_given.c tests/ingot_test_files.h $(LIB_SRC) $(HEADERS) \
                            | $(B)
 	$(CC) $(CFLAGS) -DINGOT_Q8_GIVEN_RED -o $@ $< $(LIB_SRC) $(LDLIBS)
+
+# The source-grid suite with the decoder broken (1: first flag of every row flipped; 2: T one
+# BF16 step up; 3: S / M one step): decoding the normal build's file must fail
+# (`test_ingot_grid_redN red`, after `test_ingot_grid`).
+$(B)/test_ingot_grid_red%: tests/test_ingot_grid.c tests/ingot_test_files.h $(LIB_SRC) $(HEADERS) \
+                           | $(B)
+	$(CC) $(CFLAGS) -DINGOT_Q8GRID_RED=$* -o $@ $< $(LIB_SRC) $(LDLIBS)
+
+# Mutation sweep over the source-grid payloads under ASan + UBSan: make grid-asan
+$(B)/test_ingot_grid_asan: tests/test_ingot_grid.c tests/ingot_test_files.h $(LIB_SRC) \
+                           $(HEADERS) | $(B)
+	$(CC) $(subst -O2,-O1,$(CFLAGS)) -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+	    -o $@ $< $(LIB_SRC) $(LDLIBS)
+
+grid-asan: $(B)/test_ingot_grid_asan
+	./$(B)/test_ingot_grid_asan
+	./$(B)/test_ingot_grid_asan mutate 20000
 
 $(B)/test_ingot_match_O0: tests/test_ingot_match.c tests/ingot_test_files.h $(LIB_SRC) \
                           $(HEADERS) | $(B)
@@ -228,6 +255,11 @@ $(B)/bench_ingot_sha256: tests/bench_ingot_sha256.c $(ROOT)/tt/convert/ft_sha256
 $(B)/bench_ingot_reader: tests/bench_ingot_reader.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
 
+# The same with the source-grid decoder broken (INGOT_Q8GRID_RED, as test_ingot_grid_redN): on a
+# real version 7 file it must fail.
+$(B)/bench_ingot_reader_red%: tests/bench_ingot_reader.c $(LIB_SRC) $(HEADERS) | $(B)
+	$(CC) $(CFLAGS) -DINGOT_Q8GRID_RED=$* -o $@ $< $(LIB_SRC) $(LDLIBS)
+
 # Plain size against block size on real experts: build/bench_ingot_plain_blocks FILE TENSOR [E]
 $(B)/bench_ingot_plain_blocks: tests/bench_ingot_plain_blocks.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
@@ -251,6 +283,10 @@ test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_i
 	./$(B)/test_ingot_stream
 	./$(B)/test_ingot_given
 	./$(B)/test_ingot_given_red red
+	./$(B)/test_ingot_grid
+	./$(B)/test_ingot_grid_red1 red
+	./$(B)/test_ingot_grid_red2 red
+	./$(B)/test_ingot_grid_red3 red
 	./$(B)/test_ingot_kquant
 	./$(B)/test_ingot_predict
 	./$(B)/test_ingot_predict_O0 contexts
