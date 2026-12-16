@@ -266,8 +266,7 @@ values to zero. T and amax below are binary32 and BF16 bit patterns respectively
   S0 = 75 gives `0x0304` and a finite reciprocal. The first code is 127 even though
   the stored fp16 scale rounds to zero.
 
-Run `python3 -I ingot/tests/verify_ingot_exact.py` for the exact arithmetic checks or
-`make -C ingot -f tests/Makefile.exact exact` to compare with the codec as well.
+Run `make -C ingot test` to check the exact arithmetic against the codec.
 
 **Mode 5, block delta** (any ggml type with known geometry; same type and shape as the base).
 Unit = the ggml block, or 32 / block_weights blocks when a block holds fewer than 32 weights and
