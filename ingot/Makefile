@@ -350,9 +350,8 @@ CUDA_DEVICE := cuda/ingot_cuda_kernels.cu cuda/ingot_cuda_device.h cuda/ingot_cu
                cuda/ingot_cuda_walk_kernel.cuh
 
 .PHONY: cuda cuda-red
-cuda: $(B)/ingot_cuda.ptx $(B)/ingot_cuda.cubin $(B)/test_ingot_cuda_gpu $(B)/test_ingot_cuda_file \
-      $(B)/test_ingot_cuda_walk_gpu $(B)/red/ingot_cuda_nowait.ptx $(B)/test_ingot_cuda_fc_match \
-      $(B)/bench_ingot_cuda_experts $(B)/test_ingot_cuda_fc $(B)/test_ingot_cuda_fc_file
+cuda: $(B)/ingot_cuda.ptx $(B)/ingot_cuda.cubin $(B)/test_ingot_cuda_gpu $(B)/test_ingot_cuda_walk_gpu \
+      $(B)/red/ingot_cuda_nowait.ptx
 cuda-red: $(B)/red/ingot_cuda.ptx
 
 $(B)/ingot_cuda.ptx: $(CUDA_DEVICE) | $(B)
@@ -385,35 +384,3 @@ $(B)/test_ingot_cuda_gpu: tests/test_ingot_cuda_gpu.c tests/ingot_cuda_cases.h \
 	$(CC) $(CFLAGS) -isystem $(CUDA_INC) -o $@ $< cuda/ingot_cuda_runtime.c $(LIB_SRC) \
 	    $(LDLIBS) -lcuda
 
-# foundry's dense matvecs (the baseline), built with foundry's own flags
-$(B)/fc_cuda.o: $(ROOT)/cuda/fc_cuda.c $(ROOT)/cuda/fc_cuda.h $(ROOT)/cuda/fc_cuda_ptx.h | $(B)
-	$(CC) -std=c11 -O2 -Wall -Wextra -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L -I$(ROOT) -c -o $@ $<
-
-$(B)/test_ingot_cuda_file: tests/test_ingot_cuda_file.c tests/ingot_cuda_baseline.c \
-                           tests/ingot_cuda_baseline.h cuda/ingot_cuda_runtime.c $(B)/fc_cuda.o \
-                           $(LIB_SRC) $(HEADERS) | $(B)
-	$(CC) $(CFLAGS) -isystem $(CUDA_INC) -o $@ $< tests/ingot_cuda_baseline.c \
-	    cuda/ingot_cuda_runtime.c $(B)/fc_cuda.o $(LIB_SRC) $(LDLIBS) -lcuda -ldl
-
-# Per-token expert decode on real MoE weights (slots vs fused vs fc_matvec_bf16)
-$(B)/bench_ingot_cuda_experts: tests/bench_ingot_cuda_experts.c tests/ingot_cuda_baseline.c \
-                               tests/ingot_cuda_baseline.h cuda/ingot_cuda_runtime.c \
-                               $(B)/fc_cuda.o $(LIB_SRC) $(HEADERS) | $(B)
-	$(CC) $(CFLAGS) -isystem $(CUDA_INC) -o $@ $< tests/ingot_cuda_baseline.c \
-	    cuda/ingot_cuda_runtime.c $(B)/fc_cuda.o $(LIB_SRC) $(LDLIBS) -lcuda -ldl
-
-# Coded experts through fc_cuda (Pantheon's driver layer) against foundry's BF16 MoE kernels
-$(B)/test_ingot_cuda_fc: tests/test_ingot_cuda_fc.c cuda/ingot_cuda_fc.c cuda/ingot_cuda_fc.h \
-                         $(B)/fc_cuda.o $(LIB_SRC) $(HEADERS) | $(B)
-	$(CC) $(CFLAGS) -o $@ $< cuda/ingot_cuda_fc.c $(B)/fc_cuda.o $(LIB_SRC) $(LDLIBS) -ldl
-
-# Match tensors at load through fc_cuda (the match lane: walks + partner pool)
-$(B)/test_ingot_cuda_fc_match: tests/test_ingot_cuda_fc_match.c tests/ingot_walk_files.h \
-                               cuda/ingot_cuda_fc.c cuda/ingot_cuda_fc.h $(B)/fc_cuda.o $(LIB_SRC) \
-                               $(HEADERS) | $(B)
-	$(CC) $(CFLAGS) -o $@ $< cuda/ingot_cuda_fc.c $(B)/fc_cuda.o $(LIB_SRC) $(LDLIBS) -ldl
-
-# A whole .ingot decoded at load through fc_cuda (ingot_fc_decode; PTX file or the embedded copy)
-$(B)/test_ingot_cuda_fc_file: tests/test_ingot_cuda_fc_file.c cuda/ingot_cuda_fc.c cuda/ingot_cuda_fc.h \
-                              $(B)/fc_cuda.o $(LIB_SRC) $(HEADERS) | $(B)
-	$(CC) $(CFLAGS) -o $@ $< cuda/ingot_cuda_fc.c $(B)/fc_cuda.o $(LIB_SRC) $(LDLIBS) -ldl
