@@ -7,7 +7,7 @@ name: ci
 #   linux-clang      clang
 #   macos            Apple clang (arm64; both SHA-256 paths)
 #   sanitizers       ASan + UBSan and TSan suites
-#   oracles          IngotTS against the zstd CLI, and the CLI checks
+#   oracles          IngotTS against the zstd CLI (the ingot CLI checks run at the end of make test)
 #   fuzz-build       every libFuzzer harness built and run for 60 s
 # No GPU here: the CUDA host code (reference, walk, must-fail walk) is in make test; the kernels
 # run on a K80 through ingot/scripts/gpu_check.sh.
@@ -96,12 +96,6 @@ jobs:
         run: |
           zstd --version
           make -C ingot -j2 CC=gcc its-test its2-test its-enc-test
-      - name: CLI checks
-        if: success() || failure()
-        run: |
-          make -C ingot -j2 CC=gcc build/ingot build/test_ingot_container build/test_ingot_stream
-          # test_ingot_stream writes the GGUF files the CLI checks read.
-          cd ingot && ./build/test_ingot_container && ./build/test_ingot_stream && ./tests/test_ingot_cli.sh
 
   fuzz-build:
     runs-on: ubuntu-latest
