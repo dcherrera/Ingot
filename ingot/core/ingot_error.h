@@ -11,6 +11,8 @@
 #ifndef FOUNDRY_INGOT_ERROR_H
 #define FOUNDRY_INGOT_ERROR_H
 
+#include "ingot/core/ingot_version.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
