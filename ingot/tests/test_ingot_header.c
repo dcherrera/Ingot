@@ -17,7 +17,7 @@
 #include <malloc.h>
 #endif
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_block.h"
 #include "ingot/container/ingot_header.h"
 #include "ingot/container/ingot_reader.h"

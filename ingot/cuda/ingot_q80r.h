@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 David (Corey) Herrera */
 /*
- * ple_q80r.h — one row of an Ingot mode 3 Q8_0 row access table (ingot/FORMAT.md, mode 3, row
+ * ingot_q80r.h — one row of an Ingot mode 3 Q8_0 row access table (ingot/FORMAT.md, mode 3, row
  * access), decoded from its group's one-lane rANS stream back to the row's ggml bytes. Shared by
  * the device gather (ple_engram.cu, nvcc) and the CPU reference test (plain C), so both run the
  * same integer code.
@@ -23,8 +23,8 @@
  * Q80R_RED (test-only red proofs, never set in a shipped build): 1 the code context drops the
  * median term.
  */
-#ifndef FC_PLE_Q80R_H
-#define FC_PLE_Q80R_H
+#ifndef INGOT_Q80R_H
+#define INGOT_Q80R_H
 
 #ifdef __CUDACC__
 #define Q80R_FN static __device__ __forceinline__
@@ -220,4 +220,4 @@ Q80R_FN const unsigned short *q80r_locate(const unsigned char *area, unsigned lo
     return base + off;
 }
 
-#endif /* FC_PLE_Q80R_H */
+#endif /* INGOT_Q80R_H */

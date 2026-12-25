@@ -24,7 +24,7 @@
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_hash.h"
 #include "ingot/core/ingot_parallel.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 /* Blocks decoded per thread per batch, and the raw-copy chunk. */
 enum { BATCH_PER_THREAD = 2, COPY_CHUNK = 1 << 20, MAX_WRITE = 1 << 30 };
@@ -58,7 +58,7 @@ typedef struct {
     void *write_ctx;
     const ingot_stream_options *opt;
     ingot_file_header header;
-    ft_sha256_ctx sha;
+    ingot_sha256_ctx sha;
     uint64_t out_pos;
     uint64_t coded_bytes;
     uint8_t *chunk;
@@ -79,7 +79,7 @@ static int consume(stream_state *s, const uint8_t *p, size_t n, uint64_t pos_aft
     int rc = s->write(s->write_ctx, p, n);
     if (rc)
         return rc;
-    ft_sha256_update(&s->sha, p, n);
+    ingot_sha256_update(&s->sha, p, n);
     if (s->opt->progress)
         s->opt->progress(s->opt->progress_ctx, pos_after, s->header.source_size);
     return 0;
@@ -1151,7 +1151,7 @@ static int stream_run(stream_state *s, ingot_stream_result *result) {
     if (!rc)
         rc = skip_to(s, s->header.file_size);
     uint8_t digest[32];
-    ft_sha256_final(&s->sha, digest);
+    ingot_sha256_final(&s->sha, digest);
     if (!rc && memcmp(digest, s->header.source_sha256, sizeof(digest)))
         rc = -INGOT_ECORRUPT;
     if (!rc)
@@ -1172,7 +1172,7 @@ int ingot_stream_decode(ingot_input *in, ingot_write_fn write, void *write_ctx,
     ingot_stream_options defaults = {.threads = 1};
     stream_state s = {.in = in, .write = write, .write_ctx = write_ctx,
                       .opt = opt ? opt : &defaults};
-    ft_sha256_init(&s.sha);
+    ingot_sha256_init(&s.sha);
     s.chunk = malloc(COPY_CHUNK);
     int rc = s.chunk ? 0 : -INGOT_ENOMEM;
     s.ahead_limit = s.opt->ahead_bytes ? s.opt->ahead_bytes

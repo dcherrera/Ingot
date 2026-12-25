@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/core/ingot_hash.h"
 #include "ingot/cuda/ingot_cuda_reference.h"
 #include "ingot/cuda/ingot_cuda_walk_host.h"

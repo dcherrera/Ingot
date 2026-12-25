@@ -15,7 +15,7 @@
 
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_ggml.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 
 /* GGUF metadata value types (gguf spec). */
 enum {
@@ -262,33 +262,33 @@ static int read_gguf(ingot_input *in, ingot_layout *l) {
     return rc ? rc : finish_tensors(l, unknown);
 }
 
-static ingot_dtype dtype_from_fs(fs_dtype d) {
+static ingot_dtype dtype_from_fs(ingot_fs_dtype d) {
     switch (d) {
-    case FS_DTYPE_BF16: return INGOT_DTYPE_BF16;
-    case FS_DTYPE_F16: return INGOT_DTYPE_F16;
-    case FS_DTYPE_F32: return INGOT_DTYPE_F32;
-    case FS_DTYPE_F64: return INGOT_DTYPE_F64;
-    case FS_DTYPE_I8: return INGOT_DTYPE_I8;
-    case FS_DTYPE_U8: return INGOT_DTYPE_U8;
-    case FS_DTYPE_I16: return INGOT_DTYPE_I16;
-    case FS_DTYPE_U16: return INGOT_DTYPE_U16;
-    case FS_DTYPE_I32: return INGOT_DTYPE_I32;
-    case FS_DTYPE_U32: return INGOT_DTYPE_U32;
-    case FS_DTYPE_I64: return INGOT_DTYPE_I64;
-    case FS_DTYPE_U64: return INGOT_DTYPE_U64;
-    case FS_DTYPE_BOOL: return INGOT_DTYPE_BOOL;
+    case INGOT_FS_DTYPE_BF16: return INGOT_DTYPE_BF16;
+    case INGOT_FS_DTYPE_F16: return INGOT_DTYPE_F16;
+    case INGOT_FS_DTYPE_F32: return INGOT_DTYPE_F32;
+    case INGOT_FS_DTYPE_F64: return INGOT_DTYPE_F64;
+    case INGOT_FS_DTYPE_I8: return INGOT_DTYPE_I8;
+    case INGOT_FS_DTYPE_U8: return INGOT_DTYPE_U8;
+    case INGOT_FS_DTYPE_I16: return INGOT_DTYPE_I16;
+    case INGOT_FS_DTYPE_U16: return INGOT_DTYPE_U16;
+    case INGOT_FS_DTYPE_I32: return INGOT_DTYPE_I32;
+    case INGOT_FS_DTYPE_U32: return INGOT_DTYPE_U32;
+    case INGOT_FS_DTYPE_I64: return INGOT_DTYPE_I64;
+    case INGOT_FS_DTYPE_U64: return INGOT_DTYPE_U64;
+    case INGOT_FS_DTYPE_BOOL: return INGOT_DTYPE_BOOL;
     default: return INGOT_DTYPE_OTHER;
     }
 }
 
-static int safetensors_tensor(fs_file *fs, ingot_layout *l, size_t i, const char *name) {
-    fs_tensor_info *info = fs_get_info(fs, name);
+static int safetensors_tensor(ingot_fs_file *fs, ingot_layout *l, size_t i, const char *name) {
+    ingot_fs_tensor_info *info = ingot_fs_get_info(fs, name);
     if (!info || info->ndim < 0 || info->ndim > INGOT_MAX_DIMS) {
-        fs_free_info(info);
+        ingot_fs_free_info(info);
         return -INGOT_EFORMAT;
     }
     if (!(l->names[i] = strdup(name))) {
-        fs_free_info(info);
+        ingot_fs_free_info(info);
         return -INGOT_ENOMEM;
     }
     ingot_layout_tensor *t = &l->tensors[i];
@@ -299,7 +299,7 @@ static int safetensors_tensor(fs_file *fs, ingot_layout *l, size_t i, const char
         t->shape[d] = (uint64_t)info->shape[d];
     t->offset = l->header_size + info->data_offset;
     t->size = info->data_size;
-    fs_free_info(info);
+    ingot_fs_free_info(info);
     return 0;
 }
 
@@ -310,11 +310,11 @@ static int read_safetensors(ingot_input *in, ingot_layout *l) {
     int rc = need(in, l, json, &at);
     if (rc)
         return rc == -INGOT_ETRUNCATED || json > MAX_HEADER ? -INGOT_EFORMAT : rc;
-    fs_file *fs = fs_open_buffer(l->header, (size_t)l->header_size);
+    ingot_fs_file *fs = ingot_fs_open_buffer(l->header, (size_t)l->header_size);
     if (!fs)
         return -INGOT_EFORMAT;
     int count = 0;
-    const char **names = fs_tensor_names(fs, &count);
+    const char **names = ingot_fs_tensor_names(fs, &count);
     rc = (count < 0 || (count && !names)) ? -INGOT_EFORMAT : 0;
     if (!rc) {
         l->count = (size_t)count;
@@ -325,7 +325,7 @@ static int read_safetensors(ingot_input *in, ingot_layout *l) {
     for (size_t i = 0; !rc && i < l->count; i++)
         rc = safetensors_tensor(fs, l, i, names[i]);
     free((void *)names);
-    fs_close(fs);
+    ingot_fs_close(fs);
     if (rc)
         return rc;
     return finish_tensors(l, 0);

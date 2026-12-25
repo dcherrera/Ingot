@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_delta.h"
 #include "ingot/codec/ingot_plain.h"
 #include "ingot/core/ingot_bf16.h"

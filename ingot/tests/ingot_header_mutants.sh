@@ -19,9 +19,7 @@ container/ingot_stream.c@uint64_t cap = size < COPY_CHUNK ? size : COPY_CHUNK, h
 
 fresh() {
     rm -rf "$M/root"
-    mkdir -p "$M/root/ingot" "$M/root/tt"
-    cp -R ../lib ../safetensors "$M/root/"
-    cp -R ../tt/convert "$M/root/tt/"
+    mkdir -p "$M/root/ingot"
     for d in Makefile core codec container cli tests; do cp -R "$d" "$M/root/ingot/"; done
     mkdir -p "$M/root/ingot/build/test_data"
 }

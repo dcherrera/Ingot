@@ -1,17 +1,17 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 David (Corey) Herrera */
 /*
- * The device row access decoder (cuda_kernels/ple_q80r.h) compiled as C, on the CPU: every row
+ * The device row access decoder (ingot/cuda/ingot_q80r.h) compiled as C, on the CPU: every row
  * of Ingot mode 3 Q8_0 row access tables (BF16-sourced, scale escapes, zero, no-127 and arbitrary
  * blocks; short last groups and blocks; groups of 1, 8, 16, 256) decodes from the table image
  * and the block area to the source bytes. A flipped stream word must change a row. Built with
- * -DQ80R_RED=1 (code context without the median) it must fail: make test-ple-q80r-ref-red.
+ * -DQ80R_RED=1 (code context without the median) it must fail: make -C ingot test (test_ingot_q80r_ref_red).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "cuda_kernels/ple_q80r.h"
+#include "ingot/cuda/ingot_q80r.h"
 #include "ingot/codec/ingot_q8.h"
 #include "ingot/codec/ingot_qtensor.h"
 #include "ingot/core/ingot_ggml.h"
@@ -128,6 +128,6 @@ int main(void) {
         free(s.mem);
         free(q);
     }
-    printf("test_ple_q80r_ref: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
+    printf("test_ingot_q80r_ref: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }

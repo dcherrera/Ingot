@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 David (Corey) Herrera */
-#include "safetensors.h"
+#include "ingot_safetensors.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,14 +15,14 @@
 
 typedef struct {
     char* name;
-    fs_dtype dtype;
+    ingot_fs_dtype dtype;
     int64_t* shape;
     int ndim;
     size_t offset_start;
     size_t offset_end;
 } tensor_entry;
 
-struct fs_file {
+struct ingot_fs_file {
     void* data;           /* Memory-mapped data or buffer */
     size_t size;          /* Total file size */
     bool is_mmap;         /* True if mmap'd, false if buffer */
@@ -42,14 +42,14 @@ struct fs_file {
 
 typedef struct {
     char* name;
-    fs_dtype dtype;
+    ingot_fs_dtype dtype;
     int64_t* shape;
     int ndim;
     void* data;
     size_t data_size;
 } writer_tensor;
 
-struct fs_writer {
+struct ingot_fs_writer {
     writer_tensor* tensors;
     int num_tensors;
     int capacity;
@@ -64,60 +64,60 @@ struct fs_writer {
 /* Dtype utilities                                               */
 /* ============================================================= */
 
-const char* fs_dtype_name(fs_dtype dtype) {
+const char* ingot_fs_dtype_name(ingot_fs_dtype dtype) {
     switch (dtype) {
-        case FS_DTYPE_F32: return "F32";
-        case FS_DTYPE_F64: return "F64";
-        case FS_DTYPE_F16: return "F16";
-        case FS_DTYPE_BF16: return "BF16";
-        case FS_DTYPE_I8: return "I8";
-        case FS_DTYPE_I16: return "I16";
-        case FS_DTYPE_I32: return "I32";
-        case FS_DTYPE_I64: return "I64";
-        case FS_DTYPE_U8: return "U8";
-        case FS_DTYPE_U16: return "U16";
-        case FS_DTYPE_U32: return "U32";
-        case FS_DTYPE_U64: return "U64";
-        case FS_DTYPE_BOOL: return "BOOL";
+        case INGOT_FS_DTYPE_F32: return "F32";
+        case INGOT_FS_DTYPE_F64: return "F64";
+        case INGOT_FS_DTYPE_F16: return "F16";
+        case INGOT_FS_DTYPE_BF16: return "BF16";
+        case INGOT_FS_DTYPE_I8: return "I8";
+        case INGOT_FS_DTYPE_I16: return "I16";
+        case INGOT_FS_DTYPE_I32: return "I32";
+        case INGOT_FS_DTYPE_I64: return "I64";
+        case INGOT_FS_DTYPE_U8: return "U8";
+        case INGOT_FS_DTYPE_U16: return "U16";
+        case INGOT_FS_DTYPE_U32: return "U32";
+        case INGOT_FS_DTYPE_U64: return "U64";
+        case INGOT_FS_DTYPE_BOOL: return "BOOL";
         default: return "UNKNOWN";
     }
 }
 
-size_t fs_dtype_size(fs_dtype dtype) {
+size_t ingot_fs_dtype_size(ingot_fs_dtype dtype) {
     switch (dtype) {
-        case FS_DTYPE_F32: return 4;
-        case FS_DTYPE_F64: return 8;
-        case FS_DTYPE_F16: return 2;
-        case FS_DTYPE_BF16: return 2;
-        case FS_DTYPE_I8: return 1;
-        case FS_DTYPE_I16: return 2;
-        case FS_DTYPE_I32: return 4;
-        case FS_DTYPE_I64: return 8;
-        case FS_DTYPE_U8: return 1;
-        case FS_DTYPE_U16: return 2;
-        case FS_DTYPE_U32: return 4;
-        case FS_DTYPE_U64: return 8;
-        case FS_DTYPE_BOOL: return 1;
+        case INGOT_FS_DTYPE_F32: return 4;
+        case INGOT_FS_DTYPE_F64: return 8;
+        case INGOT_FS_DTYPE_F16: return 2;
+        case INGOT_FS_DTYPE_BF16: return 2;
+        case INGOT_FS_DTYPE_I8: return 1;
+        case INGOT_FS_DTYPE_I16: return 2;
+        case INGOT_FS_DTYPE_I32: return 4;
+        case INGOT_FS_DTYPE_I64: return 8;
+        case INGOT_FS_DTYPE_U8: return 1;
+        case INGOT_FS_DTYPE_U16: return 2;
+        case INGOT_FS_DTYPE_U32: return 4;
+        case INGOT_FS_DTYPE_U64: return 8;
+        case INGOT_FS_DTYPE_BOOL: return 1;
         default: return 0;
     }
 }
 
-fs_dtype fs_dtype_from_string(const char* s) {
-    if (!s) return FS_DTYPE_UNKNOWN;
-    if (strcmp(s, "F32") == 0) return FS_DTYPE_F32;
-    if (strcmp(s, "F64") == 0) return FS_DTYPE_F64;
-    if (strcmp(s, "F16") == 0) return FS_DTYPE_F16;
-    if (strcmp(s, "BF16") == 0) return FS_DTYPE_BF16;
-    if (strcmp(s, "I8") == 0) return FS_DTYPE_I8;
-    if (strcmp(s, "I16") == 0) return FS_DTYPE_I16;
-    if (strcmp(s, "I32") == 0) return FS_DTYPE_I32;
-    if (strcmp(s, "I64") == 0) return FS_DTYPE_I64;
-    if (strcmp(s, "U8") == 0) return FS_DTYPE_U8;
-    if (strcmp(s, "U16") == 0) return FS_DTYPE_U16;
-    if (strcmp(s, "U32") == 0) return FS_DTYPE_U32;
-    if (strcmp(s, "U64") == 0) return FS_DTYPE_U64;
-    if (strcmp(s, "BOOL") == 0) return FS_DTYPE_BOOL;
-    return FS_DTYPE_UNKNOWN;
+ingot_fs_dtype ingot_fs_dtype_from_string(const char* s) {
+    if (!s) return INGOT_FS_DTYPE_UNKNOWN;
+    if (strcmp(s, "F32") == 0) return INGOT_FS_DTYPE_F32;
+    if (strcmp(s, "F64") == 0) return INGOT_FS_DTYPE_F64;
+    if (strcmp(s, "F16") == 0) return INGOT_FS_DTYPE_F16;
+    if (strcmp(s, "BF16") == 0) return INGOT_FS_DTYPE_BF16;
+    if (strcmp(s, "I8") == 0) return INGOT_FS_DTYPE_I8;
+    if (strcmp(s, "I16") == 0) return INGOT_FS_DTYPE_I16;
+    if (strcmp(s, "I32") == 0) return INGOT_FS_DTYPE_I32;
+    if (strcmp(s, "I64") == 0) return INGOT_FS_DTYPE_I64;
+    if (strcmp(s, "U8") == 0) return INGOT_FS_DTYPE_U8;
+    if (strcmp(s, "U16") == 0) return INGOT_FS_DTYPE_U16;
+    if (strcmp(s, "U32") == 0) return INGOT_FS_DTYPE_U32;
+    if (strcmp(s, "U64") == 0) return INGOT_FS_DTYPE_U64;
+    if (strcmp(s, "BOOL") == 0) return INGOT_FS_DTYPE_BOOL;
+    return INGOT_FS_DTYPE_UNKNOWN;
 }
 
 /* ============================================================= */
@@ -294,7 +294,7 @@ static void skip_value(const char** pp) {
 /* Header parsing                                                */
 /* ============================================================= */
 
-static bool parse_header(fs_file* f) {
+static bool parse_header(ingot_fs_file* f) {
     const char* p = f->header_json;
 
     /* Count tensors and metadata */
@@ -418,7 +418,7 @@ static bool parse_header(fs_file* f) {
 
                     if (strcmp(field, "dtype") == 0) {
                         char* dtype_str = parse_string(&p);
-                        t->dtype = fs_dtype_from_string(dtype_str);
+                        t->dtype = ingot_fs_dtype_from_string(dtype_str);
                         free(dtype_str);
                     } else if (strcmp(field, "shape") == 0) {
                         t->shape = parse_int_array(&p, &t->ndim);
@@ -455,7 +455,7 @@ static bool parse_header(fs_file* f) {
 /* File operations                                               */
 /* ============================================================= */
 
-fs_file* fs_open(const char* path) {
+ingot_fs_file* ingot_fs_open(const char* path) {
     if (!path) return NULL;
 
     int fd = open(path, O_RDONLY);
@@ -479,7 +479,7 @@ fs_file* fs_open(const char* path) {
         return NULL;
     }
 
-    fs_file* f = calloc(1, sizeof(fs_file));
+    ingot_fs_file* f = calloc(1, sizeof(ingot_fs_file));
     if (!f) {
         munmap(data, size);
         close(fd);
@@ -499,14 +499,14 @@ fs_file* fs_open(const char* path) {
     }
 
     if (8 + header_len > size) {
-        fs_close(f);
+        ingot_fs_close(f);
         return NULL;
     }
 
     f->header_len = (size_t)header_len;
     f->header_json = malloc(header_len + 1);
     if (!f->header_json) {
-        fs_close(f);
+        ingot_fs_close(f);
         return NULL;
     }
     memcpy(f->header_json, bytes + 8, header_len);
@@ -515,17 +515,17 @@ fs_file* fs_open(const char* path) {
     f->data_offset = 8 + header_len;
 
     if (!parse_header(f)) {
-        fs_close(f);
+        ingot_fs_close(f);
         return NULL;
     }
 
     return f;
 }
 
-fs_file* fs_open_buffer(const void* data, size_t size) {
+ingot_fs_file* ingot_fs_open_buffer(const void* data, size_t size) {
     if (!data || size < 8) return NULL;
 
-    fs_file* f = calloc(1, sizeof(fs_file));
+    ingot_fs_file* f = calloc(1, sizeof(ingot_fs_file));
     if (!f) return NULL;
 
     f->data = (void*)data;  /* Note: not copying */
@@ -565,7 +565,7 @@ fs_file* fs_open_buffer(const void* data, size_t size) {
     return f;
 }
 
-void fs_close(fs_file* f) {
+void ingot_fs_close(ingot_fs_file* f) {
     if (!f) return;
 
     if (f->is_mmap && f->data) {
@@ -597,11 +597,11 @@ void fs_close(fs_file* f) {
 /* Tensor queries                                                */
 /* ============================================================= */
 
-int fs_num_tensors(fs_file* f) {
+int ingot_fs_num_tensors(ingot_fs_file* f) {
     return f ? f->num_tensors : 0;
 }
 
-const char** fs_tensor_names(fs_file* f, int* count) {
+const char** ingot_fs_tensor_names(ingot_fs_file* f, int* count) {
     if (!f || !count) return NULL;
 
     const char** names = malloc(f->num_tensors * sizeof(char*));
@@ -614,7 +614,7 @@ const char** fs_tensor_names(fs_file* f, int* count) {
     return names;
 }
 
-bool fs_has_tensor(fs_file* f, const char* name) {
+bool ingot_fs_has_tensor(ingot_fs_file* f, const char* name) {
     if (!f || !name) return false;
 
     for (int i = 0; i < f->num_tensors; i++) {
@@ -625,7 +625,7 @@ bool fs_has_tensor(fs_file* f, const char* name) {
     return false;
 }
 
-static tensor_entry* find_tensor(fs_file* f, const char* name) {
+static tensor_entry* find_tensor(ingot_fs_file* f, const char* name) {
     if (!f || !name) return NULL;
 
     for (int i = 0; i < f->num_tensors; i++) {
@@ -636,11 +636,11 @@ static tensor_entry* find_tensor(fs_file* f, const char* name) {
     return NULL;
 }
 
-fs_tensor_info* fs_get_info(fs_file* f, const char* name) {
+ingot_fs_tensor_info* ingot_fs_get_info(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
     if (!t) return NULL;
 
-    fs_tensor_info* info = calloc(1, sizeof(fs_tensor_info));
+    ingot_fs_tensor_info* info = calloc(1, sizeof(ingot_fs_tensor_info));
     if (!info) return NULL;
 
     info->name = strdup(t->name);
@@ -660,47 +660,47 @@ fs_tensor_info* fs_get_info(fs_file* f, const char* name) {
     return info;
 }
 
-void fs_free_info(fs_tensor_info* info) {
+void ingot_fs_free_info(ingot_fs_tensor_info* info) {
     if (!info) return;
     free(info->name);
     free(info->shape);
     free(info);
 }
 
-const void* fs_get_data(fs_file* f, const char* name) {
+const void* ingot_fs_get_data(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
     if (!t) return NULL;
 
     return (const uint8_t*)f->data + f->data_offset + t->offset_start;
 }
 
-const float* fs_get_f32(fs_file* f, const char* name) {
+const float* ingot_fs_get_f32(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
-    if (!t || t->dtype != FS_DTYPE_F32) return NULL;
+    if (!t || t->dtype != INGOT_FS_DTYPE_F32) return NULL;
     return (const float*)((const uint8_t*)f->data + f->data_offset + t->offset_start);
 }
 
-const double* fs_get_f64(fs_file* f, const char* name) {
+const double* ingot_fs_get_f64(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
-    if (!t || t->dtype != FS_DTYPE_F64) return NULL;
+    if (!t || t->dtype != INGOT_FS_DTYPE_F64) return NULL;
     return (const double*)((const uint8_t*)f->data + f->data_offset + t->offset_start);
 }
 
-const int32_t* fs_get_i32(fs_file* f, const char* name) {
+const int32_t* ingot_fs_get_i32(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
-    if (!t || t->dtype != FS_DTYPE_I32) return NULL;
+    if (!t || t->dtype != INGOT_FS_DTYPE_I32) return NULL;
     return (const int32_t*)((const uint8_t*)f->data + f->data_offset + t->offset_start);
 }
 
-const int64_t* fs_get_i64(fs_file* f, const char* name) {
+const int64_t* ingot_fs_get_i64(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
-    if (!t || t->dtype != FS_DTYPE_I64) return NULL;
+    if (!t || t->dtype != INGOT_FS_DTYPE_I64) return NULL;
     return (const int64_t*)((const uint8_t*)f->data + f->data_offset + t->offset_start);
 }
 
-const uint8_t* fs_get_u8(fs_file* f, const char* name) {
+const uint8_t* ingot_fs_get_u8(ingot_fs_file* f, const char* name) {
     tensor_entry* t = find_tensor(f, name);
-    if (!t || t->dtype != FS_DTYPE_U8) return NULL;
+    if (!t || t->dtype != INGOT_FS_DTYPE_U8) return NULL;
     return (const uint8_t*)f->data + f->data_offset + t->offset_start;
 }
 
@@ -708,7 +708,7 @@ const uint8_t* fs_get_u8(fs_file* f, const char* name) {
 /* Metadata                                                      */
 /* ============================================================= */
 
-const char* fs_get_metadata(fs_file* f, const char* key) {
+const char* ingot_fs_get_metadata(ingot_fs_file* f, const char* key) {
     if (!f || !key) return NULL;
 
     for (int i = 0; i < f->num_metadata; i++) {
@@ -719,7 +719,7 @@ const char* fs_get_metadata(fs_file* f, const char* key) {
     return NULL;
 }
 
-const char** fs_metadata_keys(fs_file* f, int* count) {
+const char** ingot_fs_metadata_keys(ingot_fs_file* f, int* count) {
     if (!f || !count) return NULL;
 
     const char** keys = malloc(f->num_metadata * sizeof(char*));
@@ -736,8 +736,8 @@ const char** fs_metadata_keys(fs_file* f, int* count) {
 /* Writer                                                        */
 /* ============================================================= */
 
-fs_writer* fs_writer_new(void) {
-    fs_writer* w = calloc(1, sizeof(fs_writer));
+ingot_fs_writer* ingot_fs_writer_new(void) {
+    ingot_fs_writer* w = calloc(1, sizeof(ingot_fs_writer));
     if (!w) return NULL;
 
     w->capacity = 16;
@@ -749,7 +749,7 @@ fs_writer* fs_writer_new(void) {
     return w;
 }
 
-void fs_writer_free(fs_writer* w) {
+void ingot_fs_writer_free(ingot_fs_writer* w) {
     if (!w) return;
 
     for (int i = 0; i < w->num_tensors; i++) {
@@ -769,7 +769,7 @@ void fs_writer_free(fs_writer* w) {
     free(w);
 }
 
-void fs_writer_add_metadata(fs_writer* w, const char* key, const char* value) {
+void ingot_fs_writer_add_metadata(ingot_fs_writer* w, const char* key, const char* value) {
     if (!w || !key || !value) return;
 
     if (w->num_metadata >= w->metadata_capacity) {
@@ -783,7 +783,7 @@ void fs_writer_add_metadata(fs_writer* w, const char* key, const char* value) {
     w->num_metadata++;
 }
 
-void fs_writer_add_tensor(fs_writer* w, const char* name, fs_dtype dtype,
+void ingot_fs_writer_add_tensor(ingot_fs_writer* w, const char* name, ingot_fs_dtype dtype,
                           const int64_t* shape, int ndim, const void* data) {
     if (!w || !name || !data) return;
 
@@ -805,7 +805,7 @@ void fs_writer_add_tensor(fs_writer* w, const char* name, fs_dtype dtype,
     }
 
     /* Calculate data size */
-    size_t elem_size = fs_dtype_size(dtype);
+    size_t elem_size = ingot_fs_dtype_size(dtype);
     size_t numel = 1;
     for (int i = 0; i < ndim; i++) {
         numel *= shape[i];
@@ -818,12 +818,12 @@ void fs_writer_add_tensor(fs_writer* w, const char* name, fs_dtype dtype,
     w->num_tensors++;
 }
 
-void fs_writer_add_f32(fs_writer* w, const char* name,
+void ingot_fs_writer_add_f32(ingot_fs_writer* w, const char* name,
                        const int64_t* shape, int ndim, const float* data) {
-    fs_writer_add_tensor(w, name, FS_DTYPE_F32, shape, ndim, data);
+    ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_F32, shape, ndim, data);
 }
 
-static char* build_header_json(fs_writer* w, size_t* offsets) {
+static char* build_header_json(ingot_fs_writer* w, size_t* offsets) {
     /* Estimate size needed */
     size_t size = 256;
     for (int i = 0; i < w->num_tensors; i++) {
@@ -863,7 +863,7 @@ static char* build_header_json(fs_writer* w, size_t* offsets) {
         first = false;
 
         p += snprintf(p, end - p, "\"%s\":{\"dtype\":\"%s\",\"shape\":[",
-                      t->name, fs_dtype_name(t->dtype));
+                      t->name, ingot_fs_dtype_name(t->dtype));
 
         for (int j = 0; j < t->ndim; j++) {
             if (j > 0) *p++ = ',';
@@ -882,7 +882,7 @@ static char* build_header_json(fs_writer* w, size_t* offsets) {
     return json;
 }
 
-void* fs_writer_to_buffer(fs_writer* w, size_t* size) {
+void* ingot_fs_writer_to_buffer(ingot_fs_writer* w, size_t* size) {
     if (!w || !size) return NULL;
 
     size_t* offsets = malloc(w->num_tensors * sizeof(size_t));
@@ -931,11 +931,11 @@ void* fs_writer_to_buffer(fs_writer* w, size_t* size) {
     return buf;
 }
 
-bool fs_writer_save(fs_writer* w, const char* path) {
+bool ingot_fs_writer_save(ingot_fs_writer* w, const char* path) {
     if (!w || !path) return false;
 
     size_t size;
-    void* buf = fs_writer_to_buffer(w, &size);
+    void* buf = ingot_fs_writer_to_buffer(w, &size);
     if (!buf) return false;
 
     FILE* f = fopen(path, "wb");
@@ -955,7 +955,7 @@ bool fs_writer_save(fs_writer* w, const char* path) {
 /* Utility                                                       */
 /* ============================================================= */
 
-void fs_print(fs_file* f) {
+void ingot_fs_print(ingot_fs_file* f) {
     if (!f) {
         printf("(null safetensors file)\n");
         return;
@@ -973,7 +973,7 @@ void fs_print(fs_file* f) {
     printf("Tensors:\n");
     for (int i = 0; i < f->num_tensors; i++) {
         tensor_entry* t = &f->tensors[i];
-        printf("  %s: %s [", t->name, fs_dtype_name(t->dtype));
+        printf("  %s: %s [", t->name, ingot_fs_dtype_name(t->dtype));
         for (int j = 0; j < t->ndim; j++) {
             if (j > 0) printf(", ");
             printf("%lld", (long long)t->shape[j]);

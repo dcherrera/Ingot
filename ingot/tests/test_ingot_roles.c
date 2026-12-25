@@ -13,7 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/container/ingot_base.h"
 #include "ingot/container/ingot_match_pools.h"
 #include "ingot/container/ingot_reader.h"
@@ -22,7 +22,7 @@
 #include "ingot/core/ingot_bf16.h"
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_hash.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 #include "ingot/tests/ingot_test_files.h"
 
 #define DIR "build/test_data"
@@ -192,7 +192,7 @@ typedef struct {
 static int write_moe(const char *path, const moe_names *nm, int null) {
     test_rng = 4242;
     uint16_t *prev[EXPERTS][3] = {{0}};
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     uint16_t *keep[LAYERS * EXPERTS * 3];
     size_t kept = 0;
     int64_t s_gu[2] = {EI, EH}, s_d[2] = {EH, EI};
@@ -205,13 +205,13 @@ static int write_moe(const char *path, const moe_names *nm, int null) {
                                                    p == 2 ? EI : EH, 0.5, null);
                 char name[256];
                 snprintf(name, sizeof(name), "%s%d%s%d%s", nm->pre, l, nm->mid, e, sfx[p]);
-                fs_writer_add_tensor(w, name, FS_DTYPE_BF16, p == 2 ? s_d : s_gu, 2, d);
+                ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, p == 2 ? s_d : s_gu, 2, d);
                 prev[e][p] = d;
                 keep[kept++] = d;
             }
         }
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     for (size_t i = 0; i < kept; i++)
         free(keep[i]);
     return rc;
@@ -234,7 +234,7 @@ static int write_old12(const char *path) {
                {".self_attn.o_proj.weight", 1, 64}, {".linear_attn.out_proj.weight", 1, 64}};
     enum { H12 = 64 };
     test_rng = 777;
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     uint16_t *prev[12] = {0}, *keep[3 * 12];
     size_t kept = 0;
     for (int l = 0; l < 3; l++)
@@ -247,12 +247,12 @@ static int write_old12(const char *path) {
             char name[128];
             snprintf(name, sizeof(name), "m.layers.%d%s", l, K[k].suffix);
             int64_t shape[2] = {(int64_t)r, (int64_t)c};
-            fs_writer_add_tensor(w, name, FS_DTYPE_BF16, shape, 2, d);
+            ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, shape, 2, d);
             prev[k] = d;
             keep[kept++] = d;
         }
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     for (size_t i = 0; i < kept; i++)
         free(keep[i]);
     return rc;
@@ -401,7 +401,7 @@ static int write_3d(const char *path, int first, int last, int null) {
     test_rng = 31337;
     size_t n = (size_t)T_E * T_R * T_C;
     uint16_t *gu = gauss_bf16(n, 0.02), *dn = gauss_bf16(n, 0.02);
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     uint16_t *keep[2 * T_LAYERS];
     size_t kept = 0;
     int64_t s_gu[3] = {T_E, T_R, T_C}, s_dn[3] = {T_E, T_C, T_R};
@@ -417,13 +417,13 @@ static int write_3d(const char *path, int first, int last, int null) {
         char name[128];
         if (l >= first) {
             snprintf(name, sizeof(name), "model.layers.%d.mlp.experts.gate_up_proj", l);
-            fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_gu, 3, gu);
+            ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_gu, 3, gu);
             snprintf(name, sizeof(name), "model.layers.%d.mlp.experts.down_proj", l);
-            fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_dn, 3, dn);
+            ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_dn, 3, dn);
         }
     }
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     for (size_t i = 0; i < kept; i++)
         free(keep[i]);
     return rc;
@@ -554,7 +554,7 @@ static void test_3d_corrupt_shape_or_axis_refused(void) {
 #define GOLDEN_UNMATCHED_3D_HASH 11040586783534366327ull
 static int write_unmatched_3d(const char *path) {
     test_rng = 4242;
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     uint16_t *keep[8];
     size_t kept = 0;
     int64_t conv[3] = {1024, 1, 4}, a_log[1] = {48}, gate[2] = {256, 128}, norm[1] = {128};
@@ -574,14 +574,14 @@ static int write_unmatched_3d(const char *path) {
             d[k] = (uint16_t)test_next();
         keep[kept++] = d;
         if (T[i].kind == 1)
-            fs_writer_add_tensor(w, T[i].name, FS_DTYPE_F32, a_log, 1, d);
+            ingot_fs_writer_add_tensor(w, T[i].name, INGOT_FS_DTYPE_F32, a_log, 1, d);
         else
-            fs_writer_add_tensor(w, T[i].name, FS_DTYPE_BF16,
+            ingot_fs_writer_add_tensor(w, T[i].name, INGOT_FS_DTYPE_BF16,
                                  T[i].kind == 0 ? conv : T[i].kind == 2 ? gate : norm,
                                  T[i].kind == 0 ? 3 : T[i].kind == 2 ? 2 : 1, d);
     }
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     for (size_t i = 0; i < kept; i++)
         free(keep[i]);
     return rc;

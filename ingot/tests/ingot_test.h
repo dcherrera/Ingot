@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 David (Corey) Herrera */
 /*
- * Minimal test framework for Foundry
+ * Minimal test framework (from Foundry lib/test.h)
  * Inspired by JACLibc's testing.h but standalone
  */
 
-#ifndef FOUNDRY_TEST_H
-#define FOUNDRY_TEST_H
+#ifndef INGOT_TEST_H
+#define INGOT_TEST_H
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -187,4 +187,4 @@ static int __ft_current_failed = 0;
         FT_RED, __ft_failed, FT_RESET); \
 } while(0)
 
-#endif /* FOUNDRY_TEST_H */
+#endif /* INGOT_TEST_H */

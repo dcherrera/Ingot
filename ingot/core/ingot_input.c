@@ -19,7 +19,7 @@
 #include <unistd.h>
 
 #include "ingot/core/ingot_error.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 /* macOS read(2) rejects counts above INT_MAX; skips go through a small scratch buffer. */
 enum { MAX_READ = 1 << 30, SKIP_CHUNK = 1 << 16 };
@@ -33,7 +33,7 @@ struct ingot_input {
     void *ctx;
     uint64_t pos;
     int hashing;
-    ft_sha256_ctx sha;
+    ingot_sha256_ctx sha;
 };
 
 static int input_new(ingot_input **out) {
@@ -126,7 +126,7 @@ int ingot_input_read(ingot_input *in, void *buf, size_t n) {
         if (!got)
             return -INGOT_ETRUNCATED;
         if (in->hashing)
-            ft_sha256_update(&in->sha, p, got);
+            ingot_sha256_update(&in->sha, p, got);
         p += got;
         n -= got;
         in->pos += got;
@@ -184,7 +184,7 @@ int ingot_input_read_at(ingot_input *in, uint64_t at, void *buf, size_t n) {
 int ingot_input_hash_start(ingot_input *in) {
     if (!in || in->pos)
         return -INGOT_EINVAL;
-    ft_sha256_init(&in->sha);
+    ingot_sha256_init(&in->sha);
     in->hashing = 1;
     return 0;
 }
@@ -200,10 +200,10 @@ int ingot_input_hash_finish(ingot_input *in, uint8_t digest[32]) {
             return rc;
         if (!got)
             break;
-        ft_sha256_update(&in->sha, scratch, got);
+        ingot_sha256_update(&in->sha, scratch, got);
         in->pos += got;
     }
-    ft_sha256_final(&in->sha, digest);
+    ingot_sha256_final(&in->sha, digest);
     in->hashing = 0;
     return 0;
 }

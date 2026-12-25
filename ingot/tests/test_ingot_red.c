@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_block.h"
 #include "ingot/container/ingot_reader.h"
 #include "ingot/core/ingot_error.h"

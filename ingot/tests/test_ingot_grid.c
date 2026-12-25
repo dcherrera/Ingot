@@ -22,7 +22,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_q8.h"
 #include "ingot/codec/ingot_q8grid.h"
 #include "ingot/codec/ingot_qtensor.h"
@@ -36,7 +36,7 @@
 #include "ingot/core/ingot_hash.h"
 #include "ingot/core/ingot_input.h"
 #include "ingot_test_files.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 #define DIR "build/test_data/grid"
 #define SRC DIR "/grid.gguf"
@@ -167,17 +167,17 @@ static int reader_decode_all(const char *ingot) {
 
 static void file_sha256(const char *path, char hex[65]) {
     FILE *f = fopen(path, "rb");
-    ft_sha256_ctx ctx;
-    ft_sha256_init(&ctx);
+    ingot_sha256_ctx ctx;
+    ingot_sha256_init(&ctx);
     uint8_t buf[1 << 16];
     size_t n = 0;
     while (f && (n = fread(buf, 1, sizeof(buf), f)) > 0)
-        ft_sha256_update(&ctx, buf, n);
+        ingot_sha256_update(&ctx, buf, n);
     if (f)
         fclose(f);
-    unsigned char d[FT_SHA256_BYTES];
-    ft_sha256_final(&ctx, d);
-    ft_sha256_hex(d, hex);
+    unsigned char d[INGOT_SHA256_BYTES];
+    ingot_sha256_final(&ctx, d);
+    ingot_sha256_hex(d, hex);
 }
 
 static double bpw(const ingot_encode_stats *st, ingot_mode m) {

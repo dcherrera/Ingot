@@ -27,7 +27,7 @@
 #include "ingot/core/ingot_error.h"
 #include "ingot/cuda/ingot_cuda_walk.h"
 #include "ingot/tests/ingot_test_files.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 
 enum { WALK_LAYERS = 4, WALK_I = 1536, WALK_H = 400 }; /* 400-weight rows straddle blocks */
 
@@ -60,18 +60,18 @@ static inline int walk_write_synthetic(const char *st_path, const char *ingot_pa
                                                0.004 * test_gauss());
     }
     int64_t s_gu[2] = {WALK_I, WALK_H}, s_d[2] = {WALK_H, WALK_I};
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     char name[96];
     for (int L = 0; L < WALK_LAYERS; L++) {
         snprintf(name, sizeof(name), "m.layers.%d.mlp.down_proj.weight", L);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_d, 2, d[L]);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_d, 2, d[L]);
         snprintf(name, sizeof(name), "m.layers.%d.mlp.gate_proj.weight", L);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_gu, 2, g[L]);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_gu, 2, g[L]);
         snprintf(name, sizeof(name), "m.layers.%d.mlp.up_proj.weight", L);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_gu, 2, u[L]);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_gu, 2, u[L]);
     }
-    int rc = fs_writer_save(w, st_path) ? 0 : -1;
-    fs_writer_free(w);
+    int rc = ingot_fs_writer_save(w, st_path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     for (int L = 0; L < WALK_LAYERS; L++)
         free(g[L]), free(u[L]), free(d[L]);
     ingot_encode_options opt = {.threads = 4, .self_check = 1};

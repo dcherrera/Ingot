@@ -24,7 +24,7 @@
 #include "ingot/cuda/ingot_cuda_runtime.h"
 #include "ingot/cuda/ingot_cuda_walk_host.h"
 #include "ingot/tests/ingot_walk_files.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 #define DIR "build/test_data"
 
@@ -214,10 +214,10 @@ static int run_walk(size_t first, uint32_t n, int reverse, uint32_t max_blocks, 
             tot->cpu_mismatches += !eq;
             same &= eq;
         }
-        unsigned char d[FT_SHA256_BYTES];
-        char hex[2 * FT_SHA256_BYTES + 1];
-        ft_sha256(got, e->source_size, d);
-        ft_sha256_hex(d, hex);
+        unsigned char d[INGOT_SHA256_BYTES];
+        char hex[2 * INGOT_SHA256_BYTES + 1];
+        ingot_sha256(got, e->source_size, d);
+        ingot_sha256_hex(d, hex);
         printf("tensor\t%s\t%s\tbad_blocks %u\tflags 0x%x\tsha256 %s\n", e->name,
                same && !bad ? "ok" : "BAD", bad, flags, hex);
         tot->tensors++;

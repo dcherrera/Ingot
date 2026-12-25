@@ -20,7 +20,7 @@
 
 #include "ingot/container/ingot_reader.h"
 #include "ingot/core/ingot_error.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 static double now(void) {
     struct timespec t;
@@ -56,11 +56,11 @@ int main(int argc, char **argv) {
         order[i] = i;
     sort_reader = r;
     qsort(order, count, sizeof(size_t), by_offset);
-    ft_sha256_ctx sha;
-    ft_sha256_init(&sha);
+    ingot_sha256_ctx sha;
+    ingot_sha256_init(&sha);
     uint64_t hsize = 0, pos = 0;
     const uint8_t *header = ingot_reader_source_header(r, &hsize);
-    ft_sha256_update(&sha, header, (size_t)hsize);
+    ingot_sha256_update(&sha, header, (size_t)hsize);
     pos = hsize;
     double decode_s = 0;
     for (size_t first = 0; !rc && first < count;) {
@@ -94,18 +94,18 @@ int main(int argc, char **argv) {
             if (!rc && e->source_offset != pos)
                 rc = -INGOT_EFORMAT;
             if (!rc)
-                ft_sha256_update(&sha, outs[k], (size_t)e->source_size);
+                ingot_sha256_update(&sha, outs[k], (size_t)e->source_size);
             pos += e->source_size;
             free(outs[k]);
             outs[k] = NULL;
         }
         first = end;
     }
-    unsigned char digest[FT_SHA256_BYTES];
-    ft_sha256_final(&sha, digest);
+    unsigned char digest[INGOT_SHA256_BYTES];
+    ingot_sha256_final(&sha, digest);
     uint64_t source = ingot_reader_source_size(r);
     int ok = !rc && pos == source &&
-             !memcmp(digest, ingot_reader_header(r)->source_sha256, FT_SHA256_BYTES);
+             !memcmp(digest, ingot_reader_header(r)->source_sha256, INGOT_SHA256_BYTES);
     if (rc)
         fprintf(stderr, "decode: %s\n", ingot_error_name(rc));
     printf("%s\tthreads %d\tsource_bytes %llu\tdecode_s %.2f\tMB_per_s %.1f\tsha256 %s\n",

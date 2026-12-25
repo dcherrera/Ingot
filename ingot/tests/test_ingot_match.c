@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_match.h"
 #include "ingot/codec/ingot_plain.h"
 #include "ingot/codec/ingot_tensor_codec.h"
@@ -24,7 +24,7 @@
 #include "ingot/core/ingot_bf16.h"
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_hash.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 #include "ingot/tests/ingot_test_files.h"
 
 #define DIR "build/test_data"
@@ -392,19 +392,19 @@ static int write_shards(const char *a_path, const char *b_path, int wrong) {
                 (float)(0.3 * val(g1[c * FH + h]) + 0.3 * val(u1[c * FH + h]) +
                         0.006 * test_gauss()));
     int64_t s_gu[2] = {FI, FH}, s_d[2] = {FH, FI};
-    fs_writer *w = fs_writer_new();
-    fs_writer_add_tensor(w, "m.layers.0.mlp.down_proj.weight", FS_DTYPE_BF16, s_d, 2, d0);
-    fs_writer_add_tensor(w, "m.layers.0.mlp.gate_proj.weight", FS_DTYPE_BF16, s_gu, 2, g0);
-    fs_writer_add_tensor(w, "m.layers.0.mlp.up_proj.weight", FS_DTYPE_BF16, s_gu, 2, u0);
-    int rc = fs_writer_save(w, a_path) ? 0 : -1;
-    fs_writer_free(w);
-    w = fs_writer_new();
-    fs_writer_add_tensor(w, "m.layers.1.mlp.down_proj.weight", FS_DTYPE_BF16, s_d, 2, d1);
-    fs_writer_add_tensor(w, "m.layers.1.mlp.gate_proj.weight", FS_DTYPE_BF16, s_gu, 2, g1);
-    fs_writer_add_tensor(w, "m.layers.1.mlp.up_proj.weight", FS_DTYPE_BF16, s_gu, 2, u1);
+    ingot_fs_writer *w = ingot_fs_writer_new();
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.down_proj.weight", INGOT_FS_DTYPE_BF16, s_d, 2, d0);
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.gate_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, g0);
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.up_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, u0);
+    int rc = ingot_fs_writer_save(w, a_path) ? 0 : -1;
+    ingot_fs_writer_free(w);
+    w = ingot_fs_writer_new();
+    ingot_fs_writer_add_tensor(w, "m.layers.1.mlp.down_proj.weight", INGOT_FS_DTYPE_BF16, s_d, 2, d1);
+    ingot_fs_writer_add_tensor(w, "m.layers.1.mlp.gate_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, g1);
+    ingot_fs_writer_add_tensor(w, "m.layers.1.mlp.up_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, u1);
     if (b_path && !rc)
-        rc = fs_writer_save(w, b_path) ? 0 : -1;
-    fs_writer_free(w);
+        rc = ingot_fs_writer_save(w, b_path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     uint16_t *all[] = {g0, u0, d0, g1, u1, d1};
     for (size_t k = 0; k < 6; k++)
         free(all[k]);
@@ -527,12 +527,12 @@ static void test_target_without_pool_encodes(void) {
     uint16_t *d0 = gauss_bf16((size_t)FH * FI, 0.01), *d1 = gauss_bf16((size_t)FH * FI, 0.01);
     uint16_t *gu = gauss_bf16((size_t)2 * FI * FH, 0.02);
     int64_t s_d[2] = {FH, FI}, s_gu[2] = {2 * FI, FH};
-    fs_writer *w = fs_writer_new();
-    fs_writer_add_tensor(w, "m.layers.0.mlp.down_proj.weight", FS_DTYPE_BF16, s_d, 2, d0);
-    fs_writer_add_tensor(w, "m.layers.0.mlp.gate_up_proj.weight", FS_DTYPE_BF16, s_gu, 2, gu);
-    fs_writer_add_tensor(w, "m.layers.1.mlp.down_proj.weight", FS_DTYPE_BF16, s_d, 2, d1);
-    ASSERT_TRUE(fs_writer_save(w, DIR "/fused.st"));
-    fs_writer_free(w);
+    ingot_fs_writer *w = ingot_fs_writer_new();
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.down_proj.weight", INGOT_FS_DTYPE_BF16, s_d, 2, d0);
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.gate_up_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, gu);
+    ingot_fs_writer_add_tensor(w, "m.layers.1.mlp.down_proj.weight", INGOT_FS_DTYPE_BF16, s_d, 2, d1);
+    ASSERT_TRUE(ingot_fs_writer_save(w, DIR "/fused.st"));
+    ingot_fs_writer_free(w);
     free(d0);
     free(d1);
     free(gu);

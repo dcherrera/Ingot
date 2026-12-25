@@ -21,7 +21,7 @@
 #include "ingot/container/ingot_reader.h"
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_input.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 enum { HASH_CHUNK = 1 << 20 };
 
@@ -235,18 +235,18 @@ static int hash_seekable(ingot_input *in, uint8_t sha256[32]) {
     uint8_t *chunk = malloc(HASH_CHUNK);
     if (!chunk)
         return -INGOT_ENOMEM;
-    ft_sha256_ctx ctx;
-    ft_sha256_init(&ctx);
+    ingot_sha256_ctx ctx;
+    ingot_sha256_init(&ctx);
     uint64_t size = ingot_input_size(in);
     int rc = 0;
     for (uint64_t at = 0; !rc && at < size; at += HASH_CHUNK) {
         size_t n = (size_t)(size - at < HASH_CHUNK ? size - at : HASH_CHUNK);
         rc = ingot_input_read_at(in, at, chunk, n);
         if (!rc)
-            ft_sha256_update(&ctx, chunk, n);
+            ingot_sha256_update(&ctx, chunk, n);
     }
     if (!rc)
-        ft_sha256_final(&ctx, sha256);
+        ingot_sha256_final(&ctx, sha256);
     free(chunk);
     return rc;
 }

@@ -15,7 +15,7 @@
 
 #include <sys/stat.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_qtensor.h"
 #include "ingot/codec/ingot_tensor_codec.h"
 #include "ingot/container/ingot_reader.h"

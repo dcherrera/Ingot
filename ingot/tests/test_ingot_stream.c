@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/container/ingot_base.h"
 #include "ingot/container/ingot_reader.h"
 #include "ingot/container/ingot_stream.h"

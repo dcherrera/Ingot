@@ -11,7 +11,7 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Wshadow -Wstrict-prototy
 LDLIBS := -lm -lpthread
 
 CORE_SRC := core/ingot_error.c core/ingot_hash.c core/ingot_parallel.c core/ingot_rans.c \
-            core/ingot_input.c core/ingot_ggml.c $(ROOT)/tt/convert/ft_sha256.c
+            core/ingot_input.c core/ingot_ggml.c core/ingot_sha256.c
 CODEC_SRC := codec/ingot_block.c codec/ingot_plain.c codec/ingot_delta.c codec/ingot_fcoder.c \
              codec/ingot_qtensor.c codec/ingot_q8.c codec/ingot_kquant.c \
              codec/ingot_kquant_fields.c codec/ingot_q8_given.c codec/ingot_q8grid.c \
@@ -24,7 +24,7 @@ CONTAINER_SRC := container/ingot_header.c container/ingot_layout.c container/ing
                  container/ingot_writer_match.c container/ingot_match_pools.c \
                  container/ingot_reader.c container/ingot_stream.c container/ingot_base.c \
                  container/ingot_dirtail.c \
-                 $(ROOT)/safetensors/safetensors.c
+                 core/ingot_safetensors.c
 CUDA_HOST_SRC := cuda/ingot_cuda_image.c cuda/ingot_cuda_reference.c cuda/ingot_cuda_walk_host.c
 LIB_SRC := $(CORE_SRC) $(CODEC_SRC) $(CONTAINER_SRC) $(CUDA_HOST_SRC)
 HEADERS := $(wildcard core/*.h codec/*.h container/*.h cuda/*.h)
@@ -38,7 +38,8 @@ TESTS := $(B)/test_ingot_rans $(B)/test_ingot_codec $(B)/test_ingot_container $(
          $(B)/test_ingot_grid $(B)/test_ingot_grid_red1 $(B)/test_ingot_grid_red2 \
          $(B)/test_ingot_grid_red3 \
          $(B)/test_ingot_parallel $(B)/test_ingot_sha256 $(B)/test_ingot_sha256_portable \
-         $(B)/test_ingot_cuda_reference $(B)/test_ingot_cuda_walk $(B)/test_ingot_cuda_walk_red
+         $(B)/test_ingot_cuda_reference $(B)/test_ingot_cuda_walk $(B)/test_ingot_cuda_walk_red \
+         $(B)/test_ingot_q80r_ref $(B)/test_ingot_q80r_ref_red
 
 # IngotTS: our own Zstandard decoder (ingotts/, RFC 8878).  `make its-test` needs the zstd CLI
 # (it writes the round-trip frames); `make its-asan` runs the must-fail suite under ASan+UBSan;
@@ -237,6 +238,16 @@ $(B)/test_ingot_cuda_walk_red: tests/test_ingot_cuda_walk.c tests/ingot_walk_fil
                                $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -DINGOT_CUDA_RED_NOWAIT -o $@ $< $(LIB_SRC) $(LDLIBS)
 
+# The row access decoder (cuda/ingot_q80r.h) as C on the CPU vs the codec (no CUDA needed); the
+# red twin (code context without the median) must fail.
+$(B)/test_ingot_q80r_ref: tests/test_ingot_q80r_ref.c tests/ingot_test_files.h cuda/ingot_q80r.h \
+                         $(LIB_SRC) $(HEADERS) | $(B)
+	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
+
+$(B)/test_ingot_q80r_ref_red: tests/test_ingot_q80r_ref.c tests/ingot_test_files.h cuda/ingot_q80r.h \
+                             $(LIB_SRC) $(HEADERS) | $(B)
+	$(CC) $(CFLAGS) -DQ80R_RED=1 -o $@ $< $(LIB_SRC) $(LDLIBS)
+
 $(B)/test_ingot_match_O0: tests/test_ingot_match.c tests/ingot_test_files.h $(LIB_SRC) \
                           $(HEADERS) | $(B)
 	$(CC) $(subst -O2,-O0,$(CFLAGS)) -o $@ $< $(LIB_SRC) $(LDLIBS)
@@ -259,14 +270,14 @@ parallel-asan: $(B)/test_ingot_parallel_asan
 # SHA-256 again with the C rounds forced (on ARMv8 the default build uses the SHA-256
 # instructions): both must give the shasum digests.
 $(B)/test_ingot_sha256_portable: tests/test_ingot_sha256.c $(LIB_SRC) $(HEADERS) | $(B)
-	$(CC) $(CFLAGS) -DFT_SHA256_PORTABLE -o $@ $< $(LIB_SRC) $(LDLIBS)
+	$(CC) $(CFLAGS) -DINGOT_SHA256_PORTABLE -o $@ $< $(LIB_SRC) $(LDLIBS)
 
 # Coder benchmark on a real GGUF (not part of all / test): build/bench_ingot_qtensor FILE.gguf
 $(B)/bench_ingot_qtensor: tests/bench_ingot_qtensor.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
 
 # SHA-256 speed (the decoder's whole-file check): build/bench_ingot_sha256 [MIB] [REPS]
-$(B)/bench_ingot_sha256: tests/bench_ingot_sha256.c $(ROOT)/tt/convert/ft_sha256.c | $(B)
+$(B)/bench_ingot_sha256: tests/bench_ingot_sha256.c core/ingot_sha256.c | $(B)
 	$(CC) $(CFLAGS) -o $@ $^
 
 # Loader-style random-access decode speed: build/bench_ingot_reader FILE.ingot THREADS each|many
@@ -320,6 +331,8 @@ test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_i
 	./$(B)/test_ingot_cuda_reference
 	./$(B)/test_ingot_cuda_walk
 	! ./$(B)/test_ingot_cuda_walk_red > $(B)/test_ingot_cuda_walk_red.txt 2>&1
+	./$(B)/test_ingot_q80r_ref
+	! ./$(B)/test_ingot_q80r_ref_red > $(B)/test_ingot_q80r_ref_red.txt 2>&1
 	./tests/test_ingot_cli.sh
 
 clean:
@@ -332,7 +345,7 @@ NVCC ?= /usr/local/cuda-11.4/bin/nvcc
 CUDA_INC ?= /usr/local/cuda-11.4/include
 NVCC_HOST_CC ?= gcc-11
 NVCC_FLAGS := -arch=sm_37 -ccbin $(NVCC_HOST_CC) -Wno-deprecated-gpu-targets \
-              -isystem $(ROOT)/cuda_kernels/nvcc_shim -I$(ROOT)
+              -isystem cuda/nvcc_shim -I$(ROOT)
 CUDA_DEVICE := cuda/ingot_cuda_kernels.cu cuda/ingot_cuda_device.h cuda/ingot_cuda_walk.h \
                cuda/ingot_cuda_walk_kernel.cuh
 

@@ -26,14 +26,12 @@ par@container/ingot_reader.c@            !m->done[m->pos[index[j]]])\n          
 par@container/ingot_reader.c@            *failed = members[k];@            *failed = members[k] + 1;
 match:__ARM_NEON@codec/ingot_match.c@vcombine_u64(vget_low_u64(l), vget_low_u64(h))@vcombine_u64(vget_low_u64(h), vget_low_u64(l))
 match:__SSE2__@codec/ingot_match.c@                         _mm_unpacklo_epi64(c[k], c[k + 4]));@                         _mm_unpacklo_epi64(c[k + 4], c[k]));
-sha:__ARM_FEATURE_SHA2@../tt/convert/ft_sha256.c@            if (g < 12u)@            if (g < 11u)
-sha@../tt/convert/ft_sha256.c@    bytes %= sizeof(ctx->block);@    bytes %= sizeof(ctx->block) - 1;'
+sha:__ARM_FEATURE_SHA2@core/ingot_sha256.c@            if (g < 12u)@            if (g < 11u)
+sha@core/ingot_sha256.c@    bytes %= sizeof(ctx->block);@    bytes %= sizeof(ctx->block) - 1;'
 
 fresh() {
     rm -rf "$M/root"
-    mkdir -p "$M/root/ingot" "$M/root/tt"
-    cp -R ../lib ../safetensors "$M/root/"
-    cp -R ../tt/convert "$M/root/tt/"
+    mkdir -p "$M/root/ingot"
     for d in Makefile core codec container cli tests; do cp -R "$d" "$M/root/ingot/"; done
     mkdir -p "$M/root/ingot/build/test_data"
 }

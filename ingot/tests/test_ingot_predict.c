@@ -19,7 +19,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_block.h"
 #include "ingot/codec/ingot_predict.h"
 #include "ingot/container/ingot_header.h"
@@ -29,7 +29,7 @@
 #include "ingot/core/ingot_bf16.h"
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_hash.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 #include "ingot/tests/ingot_test_files.h"
 
 #define DIR "build/test_data"
@@ -291,22 +291,22 @@ static int write_qwen_like(const char *path, int shuffled) {
     test_rng = 99;
     make_mlp(&d, shuffled);
     make_attention(&d, shuffled);
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     int64_t s_down[2] = {H, I}, s_gu[2] = {I, H}, s_qkv[2] = {QK + V, H}, s_z[2] = {V, H},
             s_out[2] = {H, V}, s_o[2] = {H, NH * HD}, s_v[2] = {NKV * HD, H}, s_n[1] = {HD};
-    fs_writer_add_tensor(w, "m.layers.0.mlp.down_proj.weight", FS_DTYPE_BF16, s_down, 2, d.down);
-    fs_writer_add_tensor(w, "m.layers.0.mlp.gate_proj.weight", FS_DTYPE_BF16, s_gu, 2, d.gate);
-    fs_writer_add_tensor(w, "m.layers.0.mlp.up_proj.weight", FS_DTYPE_BF16, s_gu, 2, d.up);
-    fs_writer_add_tensor(w, "m.layers.1.linear_attn.in_proj_qkv.weight", FS_DTYPE_BF16, s_qkv, 2,
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.down_proj.weight", INGOT_FS_DTYPE_BF16, s_down, 2, d.down);
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.gate_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, d.gate);
+    ingot_fs_writer_add_tensor(w, "m.layers.0.mlp.up_proj.weight", INGOT_FS_DTYPE_BF16, s_gu, 2, d.up);
+    ingot_fs_writer_add_tensor(w, "m.layers.1.linear_attn.in_proj_qkv.weight", INGOT_FS_DTYPE_BF16, s_qkv, 2,
                          d.qkv);
-    fs_writer_add_tensor(w, "m.layers.1.linear_attn.in_proj_z.weight", FS_DTYPE_BF16, s_z, 2, d.z);
-    fs_writer_add_tensor(w, "m.layers.1.linear_attn.out_proj.weight", FS_DTYPE_BF16, s_out, 2,
+    ingot_fs_writer_add_tensor(w, "m.layers.1.linear_attn.in_proj_z.weight", INGOT_FS_DTYPE_BF16, s_z, 2, d.z);
+    ingot_fs_writer_add_tensor(w, "m.layers.1.linear_attn.out_proj.weight", INGOT_FS_DTYPE_BF16, s_out, 2,
                          d.out);
-    fs_writer_add_tensor(w, "m.layers.2.self_attn.o_proj.weight", FS_DTYPE_BF16, s_o, 2, d.o);
-    fs_writer_add_tensor(w, "m.layers.2.self_attn.q_norm.weight", FS_DTYPE_BF16, s_n, 1, d.norm);
-    fs_writer_add_tensor(w, "m.layers.2.self_attn.v_proj.weight", FS_DTYPE_BF16, s_v, 2, d.v);
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    ingot_fs_writer_add_tensor(w, "m.layers.2.self_attn.o_proj.weight", INGOT_FS_DTYPE_BF16, s_o, 2, d.o);
+    ingot_fs_writer_add_tensor(w, "m.layers.2.self_attn.q_norm.weight", INGOT_FS_DTYPE_BF16, s_n, 1, d.norm);
+    ingot_fs_writer_add_tensor(w, "m.layers.2.self_attn.v_proj.weight", INGOT_FS_DTYPE_BF16, s_v, 2, d.v);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     uint16_t *all[] = {d.gate, d.up, d.down, d.qkv, d.z, d.out, d.o, d.v};
     for (size_t k = 0; k < sizeof(all) / sizeof(all[0]); k++)
         free(all[k]);

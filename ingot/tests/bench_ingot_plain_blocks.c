@@ -19,7 +19,7 @@
 #include <time.h>
 
 #include "ingot/codec/ingot_plain.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 
 static double now_s(void) {
     struct timespec ts;
@@ -34,9 +34,9 @@ int main(int argc, char **argv) {
     }
     long experts = argc > 3 ? atol(argv[3]) : 8;
     int threads = argc > 4 ? atoi(argv[4]) : 2;
-    fs_file *f = fs_open(argv[1]);
-    fs_tensor_info *info = f ? fs_get_info(f, argv[2]) : NULL;
-    if (!info || info->dtype != FS_DTYPE_BF16 || info->ndim != 3 || experts < 1 ||
+    ingot_fs_file *f = ingot_fs_open(argv[1]);
+    ingot_fs_tensor_info *info = f ? ingot_fs_get_info(f, argv[2]) : NULL;
+    if (!info || info->dtype != INGOT_FS_DTYPE_BF16 || info->ndim != 3 || experts < 1 ||
         (uint64_t)experts > (uint64_t)info->shape[0]) {
         fprintf(stderr, "%s: need a 3-D BF16 tensor %s with >= %ld experts\n", argv[0], argv[2],
                 experts);
@@ -44,7 +44,7 @@ int main(int argc, char **argv) {
     }
     uint64_t per = (uint64_t)info->shape[1] * (uint64_t)info->shape[2];
     uint64_t n = per * (uint64_t)experts;
-    const uint16_t *w = fs_get_data(f, argv[2]);
+    const uint16_t *w = ingot_fs_get_data(f, argv[2]);
     uint16_t *out = malloc(n * sizeof(*out));
     if (!w || !out)
         return 2;
@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
         free(s.mem);
     }
     free(out);
-    fs_free_info(info);
-    fs_close(f);
+    ingot_fs_free_info(info);
+    ingot_fs_close(f);
     return bad ? 1 : 0;
 }

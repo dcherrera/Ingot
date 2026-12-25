@@ -17,7 +17,7 @@
 
 #include "ingot/container/ingot_reader.h"
 #include "ingot/core/ingot_hash.h"
-#include "tt/convert/ft_sha256.h"
+#include "ingot/core/ingot_sha256.h"
 
 int main(int argc, char **argv) {
     if (argc < 3) {
@@ -45,10 +45,10 @@ int main(int argc, char **argv) {
             continue;
         const uint8_t *t = src + e->source_offset;
         int ok = ingot_hash64(t, e->source_size) == e->hash;
-        unsigned char d[FT_SHA256_BYTES];
-        char hex[2 * FT_SHA256_BYTES + 1];
-        ft_sha256(t, e->source_size, d);
-        ft_sha256_hex(d, hex);
+        unsigned char d[INGOT_SHA256_BYTES];
+        char hex[2 * INGOT_SHA256_BYTES + 1];
+        ingot_sha256(t, e->source_size, d);
+        ingot_sha256_hex(d, hex);
         printf("tensor\t%s\t%s\tsha256 %s\n", e->name, ok ? "ok" : "BAD", hex);
         bad += !ok, n++;
     }

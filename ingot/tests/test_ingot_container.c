@@ -13,7 +13,7 @@
 
 #include <sys/stat.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_block.h"
 #include "ingot/container/ingot_base.h"
 #include "ingot/container/ingot_reader.h"
@@ -21,7 +21,7 @@
 #include "ingot/container/ingot_writer.h"
 #include "ingot/core/ingot_bf16.h"
 #include "ingot/core/ingot_error.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 #include "ingot/tests/ingot_test_files.h"
 
 #define DIR "build/test_data"
@@ -51,14 +51,14 @@ static int write_model(const char *path, uint64_t seed, double tune) {
     for (size_t i = 0; tune > 0 && i < (size_t)300 * H; i++)
         if (i / H % 3)
             proj[i] = ingot_f32_to_bf16(ingot_bf16_to_f32(proj[i]) + (float)(tune * test_gauss()));
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     int64_t se[3] = {E, R, C}, sp[2] = {300, H}, sn[1] = {H};
-    fs_writer_add_tensor(w, "model.experts.weight", FS_DTYPE_BF16, se, 3, experts);
-    fs_writer_add_tensor(w, "model.proj.weight", FS_DTYPE_BF16, sp, 2, proj);
-    fs_writer_add_tensor(w, "model.norm.weight", FS_DTYPE_BF16, sn, 1, norm);
-    fs_writer_add_tensor(w, "model.f32", FS_DTYPE_F32, sn, 1, f32);
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    ingot_fs_writer_add_tensor(w, "model.experts.weight", INGOT_FS_DTYPE_BF16, se, 3, experts);
+    ingot_fs_writer_add_tensor(w, "model.proj.weight", INGOT_FS_DTYPE_BF16, sp, 2, proj);
+    ingot_fs_writer_add_tensor(w, "model.norm.weight", INGOT_FS_DTYPE_BF16, sn, 1, norm);
+    ingot_fs_writer_add_tensor(w, "model.f32", INGOT_FS_DTYPE_F32, sn, 1, f32);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     free(experts);
     free(proj);
     return rc;

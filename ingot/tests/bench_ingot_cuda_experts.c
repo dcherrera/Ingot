@@ -24,7 +24,7 @@
 #include "ingot/core/ingot_error.h"
 #include "ingot/cuda/ingot_cuda_runtime.h"
 #include "ingot/tests/ingot_cuda_baseline.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 
 enum { RUNS = 21, MAX_K = 8, FRAME = 16 };
 
@@ -176,18 +176,18 @@ static int bench_fused(ingot_cuda_runtime *rt, const uint16_t *w, uint32_t exper
     return rc;
 }
 
-static int bench_tensor(ingot_cuda_runtime *rt, ingot_cuda_baseline *base, fs_file *f,
+static int bench_tensor(ingot_cuda_runtime *rt, ingot_cuda_baseline *base, ingot_fs_file *f,
                         const char *name, uint32_t experts) {
-    fs_tensor_info *info = fs_get_info(f, name);
-    if (!info || info->dtype != FS_DTYPE_BF16 || info->ndim != 3 ||
+    ingot_fs_tensor_info *info = ingot_fs_get_info(f, name);
+    if (!info || info->dtype != INGOT_FS_DTYPE_BF16 || info->ndim != 3 ||
         (uint64_t)info->shape[0] < experts) {
         fprintf(stderr, "bench: %s is not a 3-D BF16 tensor with >= %u experts\n", name, experts);
         return 1;
     }
     const uint64_t rows = (uint64_t)info->shape[1], cols = (uint64_t)info->shape[2];
     const uint64_t gw = rows * cols;
-    fs_free_info(info);
-    const uint16_t *w = fs_get_data(f, name);
+    ingot_fs_free_info(info);
+    const uint16_t *w = ingot_fs_get_data(f, name);
     double bf16_ms = -1, q80_ms = -1;
     if (base)
         ingot_cuda_baseline_time(base, w + 3 * gw, rows, cols, &bf16_ms, &q80_ms);
@@ -243,7 +243,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     uint32_t experts = argc > 4 ? (uint32_t)atol(argv[4]) : 32;
-    fs_file *f = fs_open(argv[2]);
+    ingot_fs_file *f = ingot_fs_open(argv[2]);
     if (!f || experts < 8)
         return fprintf(stderr, "bench: cannot open %s (or experts < 8)\n", argv[2]), 2;
     ingot_cuda_baseline *base = NULL;
@@ -263,6 +263,6 @@ int main(int argc, char **argv) {
     printf("%s: %d failure(s)\n", failures ? "FAILED" : "PASSED", failures);
     ingot_cuda_runtime_close(rt);
     ingot_cuda_baseline_close(base);
-    fs_close(f);
+    ingot_fs_close(f);
     return failures ? 1 : 0;
 }

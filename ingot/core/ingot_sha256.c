@@ -1,23 +1,23 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* Copyright (C) 2026 David (Corey) Herrera */
 /**
- * @file ft_sha256.c
+ * @file ingot_sha256.c
  * @brief Implementation of SHA-256, from FIPS 180-4 §4.1.2, §4.2.2, §5.1.1 and §6.2. On ARMv8 with the
  *        SHA2 extension the compression runs on the SHA-256 instructions (same digest; define
- *        FT_SHA256_PORTABLE to force the C rounds).
+ *        INGOT_SHA256_PORTABLE to force the C rounds).
  *
  * @status None
  * @issues None
  * @todo None
  */
 
-#include "ft_sha256.h"
+#include "ingot_sha256.h"
 
 #include <string.h>
 
-#if defined(__ARM_FEATURE_SHA2) && !defined(FT_SHA256_PORTABLE)
+#if defined(__ARM_FEATURE_SHA2) && !defined(INGOT_SHA256_PORTABLE)
 #include <arm_neon.h>
-#define FT_SHA256_ARM 1
+#define INGOT_SHA256_ARM 1
 #endif
 
 /* FIPS 180-4 §4.2.2: the first 32 bits of the fractional parts of the cube roots of the
@@ -32,7 +32,7 @@ static const uint32_t SHA256_K[64] = {
     0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
     0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u};
 
-#ifndef FT_SHA256_ARM
+#ifndef INGOT_SHA256_ARM
 static uint32_t sha256_rotr(uint32_t x, unsigned n)
 {
     return (x >> n) | (x << (32u - n));
@@ -136,7 +136,7 @@ static void sha256_blocks(uint32_t state[8], const unsigned char *p, size_t bloc
 }
 #endif
 
-void ft_sha256_init(ft_sha256_ctx *ctx)
+void ingot_sha256_init(ingot_sha256_ctx *ctx)
 {
     /* §5.3.3: the first 32 bits of the fractional parts of the square roots of the first
      * eight primes. */
@@ -148,7 +148,7 @@ void ft_sha256_init(ft_sha256_ctx *ctx)
     ctx->block_used = 0;
 }
 
-void ft_sha256_update(ft_sha256_ctx *ctx, const void *data, size_t bytes)
+void ingot_sha256_update(ingot_sha256_ctx *ctx, const void *data, size_t bytes)
 {
     const unsigned char *cursor = (const unsigned char *)data;
 
@@ -174,7 +174,7 @@ void ft_sha256_update(ft_sha256_ctx *ctx, const void *data, size_t bytes)
     ctx->block_used = bytes;
 }
 
-void ft_sha256_final(ft_sha256_ctx *ctx, unsigned char out[FT_SHA256_BYTES])
+void ingot_sha256_final(ingot_sha256_ctx *ctx, unsigned char out[INGOT_SHA256_BYTES])
 {
     uint64_t bit_length = ctx->total_bytes * 8u;
 
@@ -198,22 +198,22 @@ void ft_sha256_final(ft_sha256_ctx *ctx, unsigned char out[FT_SHA256_BYTES])
     }
 }
 
-void ft_sha256(const void *data, size_t bytes, unsigned char out[FT_SHA256_BYTES])
+void ingot_sha256(const void *data, size_t bytes, unsigned char out[INGOT_SHA256_BYTES])
 {
-    ft_sha256_ctx ctx;
+    ingot_sha256_ctx ctx;
 
-    ft_sha256_init(&ctx);
-    ft_sha256_update(&ctx, data, bytes);
-    ft_sha256_final(&ctx, out);
+    ingot_sha256_init(&ctx);
+    ingot_sha256_update(&ctx, data, bytes);
+    ingot_sha256_final(&ctx, out);
 }
 
-void ft_sha256_hex(const unsigned char digest[FT_SHA256_BYTES], char out[2u * FT_SHA256_BYTES + 1u])
+void ingot_sha256_hex(const unsigned char digest[INGOT_SHA256_BYTES], char out[2u * INGOT_SHA256_BYTES + 1u])
 {
     static const char digits[] = "0123456789abcdef";
 
-    for (unsigned i = 0; i < FT_SHA256_BYTES; i++) {
+    for (unsigned i = 0; i < INGOT_SHA256_BYTES; i++) {
         out[2u * i] = digits[digest[i] >> 4];
         out[2u * i + 1u] = digits[digest[i] & 0x0fu];
     }
-    out[2u * FT_SHA256_BYTES] = '\0';
+    out[2u * INGOT_SHA256_BYTES] = '\0';
 }

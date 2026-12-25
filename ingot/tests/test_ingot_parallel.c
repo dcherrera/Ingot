@@ -18,7 +18,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "lib/test.h"
+#include "ingot/tests/ingot_test.h"
 #include "ingot/codec/ingot_tensor_codec.h"
 #include "ingot/container/ingot_reader.h"
 #include "ingot/container/ingot_stream.h"
@@ -26,7 +26,7 @@
 #include "ingot/core/ingot_bf16.h"
 #include "ingot/core/ingot_error.h"
 #include "ingot/core/ingot_ggml.h"
-#include "safetensors/safetensors.h"
+#include "ingot/core/ingot_safetensors.h"
 #include "ingot/tests/ingot_test_files.h"
 
 #define DIR "build/test_data"
@@ -69,11 +69,11 @@ static int write_model(const char *path) {
     size_t kept = 0;
     uint16_t *g = gauss_bf16((size_t)I * H, 0.02), *u = gauss_bf16((size_t)I * H, 0.02);
     uint16_t *d = gauss_bf16((size_t)H * I, 0.02), *q = gauss_bf16((size_t)H * H, 0.02);
-    fs_writer *w = fs_writer_new();
+    ingot_fs_writer *w = ingot_fs_writer_new();
     int64_t s_gu[2] = {I, H}, s_d[2] = {H, I}, s_q[2] = {H, H}, s_n[1] = {H}, s_e[2] = {V, H};
     uint16_t *emb = gauss_bf16((size_t)V * H, 0.02);
     keep[kept++] = emb;
-    fs_writer_add_tensor(w, "model.embed_tokens.weight", FS_DTYPE_BF16, s_e, 2, emb);
+    ingot_fs_writer_add_tensor(w, "model.embed_tokens.weight", INGOT_FS_DTYPE_BF16, s_e, 2, emb);
     for (int l = 0; l < LAYERS; l++) {
         if (l) {
             g = planted(g, I, H, 0.002);
@@ -89,18 +89,18 @@ static int write_model(const char *path) {
         keep[kept++] = nrm;
         char name[96];
         snprintf(name, sizeof(name), "model.layers.%d.input_layernorm.weight", l);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_n, 1, nrm);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_n, 1, nrm);
         snprintf(name, sizeof(name), "model.layers.%d.mlp.gate_proj.weight", l);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_gu, 2, g);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_gu, 2, g);
         snprintf(name, sizeof(name), "model.layers.%d.mlp.up_proj.weight", l);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_gu, 2, u);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_gu, 2, u);
         snprintf(name, sizeof(name), "model.layers.%d.mlp.down_proj.weight", l);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_d, 2, d);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_d, 2, d);
         snprintf(name, sizeof(name), "model.layers.%d.self_attn.q_proj.weight", l);
-        fs_writer_add_tensor(w, name, FS_DTYPE_BF16, s_q, 2, q);
+        ingot_fs_writer_add_tensor(w, name, INGOT_FS_DTYPE_BF16, s_q, 2, q);
     }
-    int rc = fs_writer_save(w, path) ? 0 : -1;
-    fs_writer_free(w);
+    int rc = ingot_fs_writer_save(w, path) ? 0 : -1;
+    ingot_fs_writer_free(w);
     for (size_t k = 0; k < kept; k++)
         free(keep[k]);
     return rc;
