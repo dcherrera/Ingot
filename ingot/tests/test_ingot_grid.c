@@ -107,6 +107,7 @@ static void mxfp8_rows(size_t rows, uint8_t *q) {
 static uint8_t *g_nv, *g_nv2, *g_mx, *g_plain;
 
 static void make_tensors(void) {
+    free(g_nv), free(g_nv2), free(g_mx), free(g_plain); /* a second call rebuilds them */
     test_rng = 31;
     g_nv = malloc(BYTES);
     g_nv2 = malloc(BYTES2);
