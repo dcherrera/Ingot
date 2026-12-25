@@ -397,7 +397,8 @@ int main(int argc, char **argv) {
             break;
     }
     if (a >= argc) {
-        fprintf(stderr, "usage: %s [--model strict|relaxed] [--chains P] [-v] FILE.ingot...\n",
+        fprintf(stderr,
+                "usage: %s [--model strict|relaxed] [--chains P] [--stages N] [-v] FILE.ingot...\n",
                 argv[0]);
         return 2;
     }
