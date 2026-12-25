@@ -99,8 +99,9 @@ jobs:
       - name: CLI checks
         if: success() || failure()
         run: |
-          make -C ingot -j2 CC=gcc build/ingot build/test_ingot_container
-          cd ingot && ./build/test_ingot_container && ./tests/test_ingot_cli.sh
+          make -C ingot -j2 CC=gcc build/ingot build/test_ingot_container build/test_ingot_stream
+          # test_ingot_stream writes the GGUF files the CLI checks read.
+          cd ingot && ./build/test_ingot_container && ./build/test_ingot_stream && ./tests/test_ingot_cli.sh
 
   fuzz-build:
     runs-on: ubuntu-latest
@@ -119,3 +120,15 @@ jobs:
             mkdir -p "build/corpus/${f##*/}"
             "$f" -max_total_time=60 -rss_limit_mb=2048 "build/corpus/${f##*/}"
           done
+      # A failing input is the reproducer: keep it.
+      - name: Keep crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: |
+            ingot/crash-*
+            ingot/leak-*
+            ingot/timeout-*
+            ingot/oom-*
+          if-no-files-found: ignore
