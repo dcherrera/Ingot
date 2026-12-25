@@ -1,0 +1,37 @@
+name: contributions
+
+# DCO sign-off, CLA roster and file headers on every pull request (and every
+# pushed branch other than main). The same scripts run locally:
+#   scripts/check-dco.sh, scripts/check-cla.sh, scripts/check-headers.sh
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  dco-and-cla:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Fetch main
+        run: git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main"
+
+      - name: DCO sign-off
+        run: ./scripts/check-dco.sh "origin/main..HEAD"
+
+      - name: CLA signature
+        if: success() || failure()
+        run: ./scripts/check-cla.sh "origin/main..HEAD"
+
+      - name: File headers on added sources
+        if: success() || failure()
+        run: ./scripts/check-headers.sh "origin/main..HEAD"
