@@ -185,8 +185,8 @@ static int seq_run(its_zstd_ctx *ctx, itz_bitr *b, uint32_t nseq, itz_out *out)
             return over_limit(out);
         if (ll <= 16 && out->end - out->op >= 16)
             memcpy(out->op, lit, 16);               /* literals buffer has ITZ_LIT_SLACK after */
-        else
-            memcpy(out->op, lit, ll);
+        else if (ll)
+            memcpy(out->op, lit, ll);               /* out->op is NULL for an empty output */
         out->op += ll;
         lit += ll;
         int r = copy_match(out, off, ml);
