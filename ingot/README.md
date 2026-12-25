@@ -1,7 +1,5 @@
 # ingot — exact model file compression
 
-> **Frozen at 0a4f6099.** Ingot continues at https://github.com/dcherrera/Ingot.
-
 Makes the model files people download smaller, **losslessly**: decoding gives back the exact
 original file (same sha256).
 
@@ -45,11 +43,11 @@ holding only a few MB. Format: [`FORMAT.md`](FORMAT.md).
 **IngotTT** is a fixed-rate, exact form of a Tenstorrent Bfp8_b weight artifact (FTTW): each tile's
 64 shared exponents become one base byte plus 2-bit offsets when they fit (about 99% of tiles on
 real models; the rest keep their raw bytes), about 4.3% off the file. Pantheon expands it to the
-original tiles as it uploads them. It lives with the FTTW code it extends:
-[`tt/convert/ft_tt_ingottt.h`](../tt/convert/ft_tt_ingottt.h) (tensor format),
-[`tt/convert/ft_tt_ingottt_file.h`](../tt/convert/ft_tt_ingottt_file.h) (file), tool
-`tt/convert/tools/ft_tt_ingottt` (`encode`, `expand`, `verify --source`), tests
-`make -C tt/convert/tests ingottt`.
+original tiles as it uploads them. It lives in Foundry with the FTTW code it extends:
+[`tt/convert/ft_tt_ingottt.h`](https://github.com/dcherrera/Foundry/blob/main/tt/convert/ft_tt_ingottt.h)
+(tensor format), [`tt/convert/ft_tt_ingottt_file.h`](https://github.com/dcherrera/Foundry/blob/main/tt/convert/ft_tt_ingottt_file.h)
+(file), tool `tt/convert/tools/ft_tt_ingottt` (`encode`, `expand`, `verify --source`), tests
+`make -C tt/convert/tests ingottt` there.
 
 `ingotts/` holds the IngotTS decoder for training-data shards: our own Zstandard decoder, written
 from RFC 8878 ([`ingotts/README.md`](ingotts/README.md)).
@@ -59,6 +57,7 @@ from RFC 8878 ([`ingotts/README.md`](ingotts/README.md)).
 ```
 make -C ingot            # CLI (ingot/build/ingot) + tests
 make -C ingot test       # C suites + CLI checks
+make -C ingot cuda       # K80 kernels (PTX, cubin) and GPU tests (nvcc 11.4, sm_37)
 ```
 
 ## Convert your own model
@@ -112,6 +111,8 @@ ingot/scripts/ingot_convert.sh --base-repo Org/Base --base-rev <commit> Org/Fine
 | `core/` | errors, byte inputs (file / pipe / callback), BF16, ggml types, hashes, bit packing, parallel-for, rANS |
 | `codec/` | block framing; plain and delta (BF16); the field coder and the Q8_0, K-quant and block-delta coders; one block decoder over all modes |
 | `container/` | source layout (safetensors, GGUF), header and directory, streaming encoder and decoder, random-access reader, base set |
+| `cuda/` | K80 (sm_37) decode kernels, their device image and CPU reference, the CUDA runtime, the Q8_0 row access decoder |
+| `ingotts/` | IngotTS: training-data shards and our own Zstandard decoder and encoder |
 | `cli/`, `scripts/` | the `ingot` CLI, converters |
 
 A program that downloads `.ingot` files links `container/ingot_stream.h`. It passes the download
