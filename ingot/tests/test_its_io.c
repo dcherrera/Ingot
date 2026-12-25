@@ -347,7 +347,8 @@ static void check_cut(const rec_io *r, size_t p, size_t torn, int lost, image *i
         CHECK(!created, "cut %zu: the file is gone after create returned", p);
         return;
     }
-    CHECK(its_test_write(cp, im->buf, im->len) == 0, "cut %zu: write %s", p, cp);
+    static const uint8_t empty[1];   /* fwrite's buffer must not be NULL, even for 0 bytes */
+    CHECK(its_test_write(cp, im->len ? im->buf : empty, im->len) == 0, "cut %zu: write %s", p, cp);
     int rc = its_shard_reopen(cp, NULL, &w, &rep);
     cut_reopens++;
     if (rc == ITS_ESEALED) {
