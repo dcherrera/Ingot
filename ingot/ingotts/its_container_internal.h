@@ -161,4 +161,10 @@ int its_open_walk(const uint8_t *buf, size_t len, const its_header *h, const its
                   its_zstd_ctx *dctx, uint8_t *scratch, its_entry **entries, uint32_t *n,
                   uint64_t *end);
 
+/* io, or its_io_posix() for NULL; NULL when a member is missing (the caller returns ITS_EARG). */
+const its_io *its_io_pick(const its_io *io);
+
+/* One its_io call: ITS_IO(io, fsync, fd) is io->fsync(io->ctx, fd). */
+#define ITS_IO(io, fn, ...) ((io)->fn((io)->ctx, __VA_ARGS__))
+
 #endif /* FOUNDRY_INGOTTS_CONTAINER_INTERNAL_H */

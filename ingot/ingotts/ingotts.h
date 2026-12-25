@@ -110,6 +110,35 @@ typedef struct {
     uint64_t bytes_dropped;      /* truncated tail (a torn or failing frame and all after it) */
 } its_recovery;
 
+/* ---- file I/O (its_io) ---- */
+
+/**
+ * The file calls a shard makes, so a caller can record them or inject faults.  Each returns >= 0
+ * on success or -errno.  ctx is the first argument of every call.  open takes the POSIX O_* flags
+ * and mode (0644 for a new shard; a backend may apply its own) and returns the fd; pwrite returns
+ * the bytes written (fewer is a short write: the shard writes the rest); fsize sets *size;
+ * mmap_ro maps len bytes read-only and shared at *out.  A shard opened or created with an io
+ * keeps the pointer and makes every later call through it, including the parent-directory sync
+ * of its_shard_create (open(dir, O_RDONLY) + fsync + close).  The io must outlive the shard;
+ * its calls may come from any thread that uses one of its shards.
+ */
+typedef struct its_io {
+    void *ctx;
+    int (*open)(void *ctx, const char *path, int flags, int mode);
+    int (*close)(void *ctx, int fd);
+    int64_t (*pwrite)(void *ctx, int fd, const void *buf, size_t len, uint64_t off);
+    int (*fsync)(void *ctx, int fd);
+    int (*fdatasync)(void *ctx, int fd);   /* posix: fsync on macOS */
+    int (*ftruncate)(void *ctx, int fd, uint64_t len);
+    int (*fsize)(void *ctx, int fd, uint64_t *size);
+    int (*mmap_ro)(void *ctx, int fd, size_t len, const void **out);
+    int (*munmap)(void *ctx, const void *addr, size_t len);
+    int (*unlink)(void *ctx, const char *path);
+} its_io;
+
+/** The default backend: the POSIX calls (ctx unused).  What a NULL io means everywhere. */
+const its_io *its_io_posix(void);
+
 /* ---- hashes ---- */
 
 /** SHA-256 (FIPS 180-4) of buf into out. */
@@ -209,6 +238,10 @@ int its_block_decode(its_zstd_ctx *dctx, const void *src, size_t csize, const it
 int its_shard_open(const char *path, its_dict *const *dicts, int n_dicts, its_shard **out,
                    char *err, size_t errcap);
 
+/** its_shard_open through io (NULL = its_io_posix()); its_shard_close unmaps through it too. */
+int its_shard_open_io(const char *path, its_dict *const *dicts, int n_dicts, const its_io *io,
+                      its_shard **out, char *err, size_t errcap);
+
 /** Shard summary. */
 void its_shard_info(const its_shard *s, its_shard_meta *m);
 
@@ -248,6 +281,10 @@ void its_shard_close(its_shard *s);
 int its_shard_create(const char *path, int sep, const its_dict *dict, uint32_t block_target,
                      its_wshard **out);
 
+/** its_shard_create through io (NULL = its_io_posix()); the writer keeps it for every call. */
+int its_shard_create_io(const char *path, int sep, const its_dict *dict, uint32_t block_target,
+                        const its_io *io, its_wshard **out);
+
 /**
  * Reopen an open shard after a crash: check the header, walk and fully decode every frame, and
  * truncate the file at the first frame that is torn or fails (nothing before it changes).  dict
@@ -257,6 +294,10 @@ int its_shard_create(const char *path, int sep, const its_dict *dict, uint32_t b
  *         EDICT_KIND / EIO / ENOMEM / EARG
  */
 int its_shard_reopen(const char *path, const its_dict *dict, its_wshard **out, its_recovery *rep);
+
+/** its_shard_reopen through io (NULL = its_io_posix()); the writer keeps it for every call. */
+int its_shard_reopen_io(const char *path, const its_dict *dict, const its_io *io, its_wshard **out,
+                        its_recovery *rep);
 
 /**
  * Append one frame (from its_enc_block, or any frame meeting the v2 frame rules for this shard's

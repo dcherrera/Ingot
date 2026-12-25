@@ -17,14 +17,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 struct its_shard {
     const uint8_t  *buf;
     size_t          len;
-    int             mapped;    /* buf is our mmap */
+    const its_io   *io;        /* set when buf is our mapping (its_shard_open_io) */
     its_header      h;
     its_shard_meta  meta;
     its_entry      *entries;
@@ -211,33 +208,43 @@ int its_shard_open_mem(const uint8_t *buf, size_t len, its_dict *const *dicts, i
     return 0;
 }
 
-int its_shard_open(const char *path, its_dict *const *dicts, int n_dicts, its_shard **out,
-                   char *err, size_t errcap)
+int its_shard_open_io(const char *path, its_dict *const *dicts, int n_dicts, const its_io *io,
+                      its_shard **out, char *err, size_t errcap)
 {
-    struct stat st;
-    void *map = MAP_FAILED;
+    const void *map = NULL;
+    uint64_t size = 0;
     int fd = -1, rc = 0;
 
     if (!path || !out)
         return fail(err, errcap, ITS_EARG, "bad argument");
     *out = NULL;
-    fd = open(path, O_RDONLY);
-    if (fd < 0 || fstat(fd, &st) != 0 || st.st_size <= 0) {
+    io = its_io_pick(io);
+    if (!io)
+        return fail(err, errcap, ITS_EARG, "an its_io member is NULL");
+    fd = ITS_IO(io, open, path, O_RDONLY, 0);
+    if (fd < 0 || ITS_IO(io, fsize, fd, &size) < 0 || size == 0 ||
+        (uint64_t)(size_t)size != size) {
         if (fd >= 0)
-            close(fd);
+            ITS_IO(io, close, fd);
         return fail(err, errcap, ITS_EIO, "%s: cannot open or empty", path);
     }
-    map = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, fd, 0);
-    close(fd);
-    if (map == MAP_FAILED)
+    rc = ITS_IO(io, mmap_ro, fd, (size_t)size, &map);
+    ITS_IO(io, close, fd);
+    if (rc < 0)
         return fail(err, errcap, ITS_EIO, "%s: cannot map", path);
-    rc = its_shard_open_mem(map, (size_t)st.st_size, dicts, n_dicts, out, err, errcap);
+    rc = its_shard_open_mem(map, (size_t)size, dicts, n_dicts, out, err, errcap);
     if (rc) {
-        munmap(map, (size_t)st.st_size);
+        ITS_IO(io, munmap, map, (size_t)size);
         return rc;
     }
-    (*out)->mapped = 1;
+    (*out)->io = io;
     return 0;
+}
+
+int its_shard_open(const char *path, its_dict *const *dicts, int n_dicts, its_shard **out,
+                   char *err, size_t errcap)
+{
+    return its_shard_open_io(path, dicts, n_dicts, NULL, out, err, errcap);
 }
 
 void its_shard_info(const its_shard *s, its_shard_meta *m)
@@ -295,8 +302,8 @@ void its_shard_close(its_shard *s)
 {
     if (!s)
         return;
-    if (s->mapped)
-        munmap((void *)s->buf, s->len);
+    if (s->io)
+        ITS_IO(s->io, munmap, s->buf, s->len);
     free(s->entries);
     free(s);
 }

@@ -65,11 +65,12 @@ ITS_ENC_SRC := ingotts/its_enc_fse.c ingotts/its_enc_huf.c ingotts/its_enc_liter
                ingotts/its_enc_high.c
 ITS2_SRC := ingotts/its_sha256.c ingotts/its_container_format.c ingotts/its_dict.c \
             ingotts/its_enc.c ingotts/its_block.c ingotts/its_shard_read.c ingotts/its_shard_write.c \
+            ingotts/its_io.c \
             $(ITS_ENC_SRC)
 ITS2_HDR := ingotts/ingotts.h ingotts/its_container_internal.h ingotts/its_enc_internal.h \
-            tests/its_test_util.h tests/its_enc_test_util.h $(ITS_HDR)
-ITS2_TESTS := test_its_container test_its_shard_rw test_its_crash test_its_threads test_its_enc \
-              test_its_enc_fast test_its_enc_dict test_its_enc_high
+            tests/its_test_util.h tests/its_enc_test_util.h tests/its_io_rec.h $(ITS_HDR)
+ITS2_TESTS := test_its_container test_its_shard_rw test_its_crash test_its_threads test_its_io \
+              test_its_enc test_its_enc_fast test_its_enc_dict test_its_enc_high
 ITS2_BINS := $(B)/its_v2_tool $(addprefix $(B)/,$(ITS2_TESTS))
 TSAN := -O1 -g -fsanitize=thread
 SAN := -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
@@ -110,7 +111,7 @@ its-asan: its $(B)/test_its_zstd_asan
 
 its-fuzz: $(B)/fuzz_its_zstd
 
-its2: $(ITS2_BINS)
+its2: $(ITS2_BINS) $(B)/test_its_io_red
 
 $(ITS2_BINS): $(B)/%: tests/%.c $(ITS2_SRC) $(ITS_SRC) $(ITS2_HDR) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(ITS2_SRC) $(ITS_SRC) $(LDLIBS)
@@ -120,6 +121,11 @@ $(B)/%_asan: tests/%.c $(ITS2_SRC) $(ITS_SRC) $(ITS2_HDR) | $(B)
 
 $(B)/%_tsan: tests/%.c $(ITS2_SRC) $(ITS_SRC) $(ITS2_HDR) | $(B)
 	$(CC) $(subst -O2,,$(CFLAGS)) $(TSAN) -o $@ $< $(ITS2_SRC) $(ITS_SRC) $(LDLIBS)
+
+# The I/O hook suite with one call (create's directory fsync) bypassing the caller's its_io: its
+# call counts must fail (`test_its_io_red WORK red`, after `test_its_io`).
+$(B)/test_its_io_red: tests/test_its_io.c $(ITS2_SRC) $(ITS_SRC) $(ITS2_HDR) | $(B)
+	$(CC) $(CFLAGS) -DITS_IO_RED_BYPASS -o $@ $< $(ITS2_SRC) $(ITS_SRC) $(LDLIBS)
 
 $(B)/fuzz_its_shard: tests/fuzz_its_shard.c $(ITS2_SRC) $(ITS_SRC) $(ITS2_HDR) | $(B)
 	$(FUZZ_CC) $(subst -O2,,$(CFLAGS)) -g -O1 -fsanitize=fuzzer,address,undefined -o $@ \
@@ -153,15 +159,17 @@ its-enc-fuzz: $(B)/fuzz_its_enc
 
 its2-test: its2
 	mkdir -p $(B)/its2_work
+	./$(B)/test_its_io $(B)/its2_work
+	./$(B)/test_its_io_red $(B)/its2_work red
 	./$(B)/test_its_container tests/data $(B)/its2_work
 	./$(B)/test_its_shard_rw tests/data $(B)/its2_work
 	./$(B)/test_its_threads $(B)/its2_work
 	./$(B)/test_its_crash $(B)/its2_work
 	./tests/test_its_container.sh
 
-its2-asan: $(B)/test_its_container_asan $(B)/test_its_shard_rw_asan $(B)/test_its_crash_asan \
-           $(B)/test_its_enc_asan $(B)/test_its_enc_fast_asan $(B)/test_its_enc_dict_asan \
-           $(B)/test_its_enc_high_asan
+its2-asan: $(B)/test_its_io_asan $(B)/test_its_container_asan $(B)/test_its_shard_rw_asan \
+           $(B)/test_its_crash_asan $(B)/test_its_enc_asan $(B)/test_its_enc_fast_asan \
+           $(B)/test_its_enc_dict_asan $(B)/test_its_enc_high_asan
 	mkdir -p $(B)/its2_work
 	./$(B)/test_its_enc_asan tests/data
 	./$(B)/test_its_enc_fast_asan tests/data
@@ -170,10 +178,13 @@ its2-asan: $(B)/test_its_container_asan $(B)/test_its_shard_rw_asan $(B)/test_it
 	./$(B)/test_its_container_asan tests/data $(B)/its2_work
 	./$(B)/test_its_shard_rw_asan tests/data $(B)/its2_work
 	./$(B)/test_its_crash_asan $(B)/its2_work 4 3
+	./$(B)/test_its_io_asan $(B)/its2_work
 
-its2-tsan: $(B)/test_its_threads_tsan $(B)/test_its_enc_dict_tsan $(B)/test_its_enc_high_tsan
+its2-tsan: $(B)/test_its_io_tsan $(B)/test_its_threads_tsan $(B)/test_its_enc_dict_tsan \
+           $(B)/test_its_enc_high_tsan
 	mkdir -p $(B)/its2_work
 	./$(B)/test_its_threads_tsan $(B)/its2_work
+	./$(B)/test_its_io_tsan $(B)/its2_work
 	./$(B)/test_its_enc_dict_tsan tests/data $(B)/its2_work
 	./$(B)/test_its_enc_high_tsan tests/data
 
@@ -299,7 +310,8 @@ $(B)/bench_ingot_plain_blocks: tests/bench_ingot_plain_blocks.c $(LIB_SRC) $(HEA
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
 
 test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_its_shard_rw \
-      $(B)/test_its_enc $(B)/test_its_enc_fast $(B)/test_its_enc_dict $(B)/test_its_enc_high
+      $(B)/test_its_io $(B)/test_its_io_red $(B)/test_its_enc $(B)/test_its_enc_fast \
+      $(B)/test_its_enc_dict $(B)/test_its_enc_high
 	$(RUN) ./$(B)/test_its_zstd
 	$(RUN) ./$(B)/test_its_enc tests/data
 	$(RUN) ./$(B)/test_its_enc_fast tests/data
@@ -308,6 +320,8 @@ test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_i
 	$(RUN) ./$(B)/test_its_enc_high tests/data
 	$(RUN) ./$(B)/test_its_container tests/data $(B)/its2_work
 	$(RUN) ./$(B)/test_its_shard_rw tests/data $(B)/its2_work
+	$(RUN) ./$(B)/test_its_io $(B)/its2_work
+	$(RUN) ./$(B)/test_its_io_red $(B)/its2_work red
 	$(RUN) ./$(B)/test_ingot_rans
 	$(RUN) ./$(B)/test_ingot_codec
 	$(RUN) ./$(B)/test_ingot_container
