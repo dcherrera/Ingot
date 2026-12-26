@@ -107,6 +107,7 @@ static void mxfp8_rows(size_t rows, uint8_t *q) {
 static uint8_t *g_nv, *g_nv2, *g_mx, *g_plain;
 
 static void make_tensors(void) {
+    free(g_nv), free(g_nv2), free(g_mx), free(g_plain); /* a second call rebuilds them */
     test_rng = 31;
     g_nv = malloc(BYTES);
     g_nv2 = malloc(BYTES2);
@@ -460,6 +461,22 @@ static int write_seeds(const char *dir) {
     return rc || !n;
 }
 
+/* An NVFP4 grid prefix whose table reads fine but whose shape is refused (33 columns is not a
+ * whole number of Q8_0 blocks): the decoder frees the table once. It used to free it twice. */
+static void test_refused_shape_frees_once(void) {
+    uint8_t p[48 + 24 + 8] = {0};
+    p[48] = 1;                                  /* form NVFP4 */
+    p[48 + 8] = 4;                              /* slab_rows */
+    p[48 + 16] = 1;                             /* slabs */
+    p[48 + 24 + 2] = 0x80, p[48 + 24 + 3] = 0x3f; /* t = 1.0f */
+    ingot_dtype q8 = (ingot_dtype)(INGOT_DTYPE_GGML + INGOT_GGML_Q8_0);
+    ingot_qtensor_decoder *d = NULL;
+    uint64_t used = 0;
+    ASSERT_INT_EQ(-INGOT_EFORMAT, ingot_qtensor_decoder_open(INGOT_MODE_QUANT_GRID, q8, 4, 33, p,
+                                                             sizeof(p), &d, &used));
+    ASSERT_TRUE(d == NULL);
+}
+
 /* Red build: the decoder alone is broken; decoding the normal build's file must fail. */
 static void test_red_fails(void) {
     ASSERT_INT_NE(0, reader_decode_all(SRC_INGOT));
@@ -481,6 +498,7 @@ int main(int argc, char **argv) {
         RUN_TEST(round_trips);
         RUN_TEST(versions_refused);
         RUN_TEST(bad_t_and_flipped_byte);
+        RUN_TEST(refused_shape_frees_once);
         RUN_TEST(mutations);
     }
     TEST_REPORT();

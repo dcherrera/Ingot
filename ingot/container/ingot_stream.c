@@ -943,7 +943,8 @@ static uint32_t entry_sources(const stream_state *s, size_t i, uint32_t *index) 
     uint32_t m = e->mode == INGOT_MODE_MATCH ? ingot_dir_tail_sources(&s->tail, i, &list) : 0;
     if (m > INGOT_MATCH_MAX_SOURCES)
         return UINT32_MAX;
-    memcpy(index, list, m * sizeof(*index));
+    if (m)
+        memcpy(index, list, m * sizeof(*index));
     return m;
 }
 

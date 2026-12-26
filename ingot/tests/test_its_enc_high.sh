@@ -68,8 +68,13 @@ sources() {
 }
 sources '*.md' | head -c 2000000 > "$C/in/text"
 sources '*.c' '*.h' > "$C/in/all"
-head -c $((4 * M)) "$C/in/all" > "$C/in/cdict"
-tail -c +$((4 * M + 1)) "$C/in/all" | head -c $((2 * M)) > "$C/in/code"
+# A 4 MiB code dictionary and the next 2 MiB as input; a repository with less code splits what it
+# has in half (the R2 floor is relative to zstd -19 on the same bytes).
+all=$(size "$C/in/all")
+cd_bytes=$((all / 2 < 4 * M ? all / 2 : 4 * M))
+head -c "$cd_bytes" "$C/in/all" > "$C/in/cdict"
+tail -c +$((cd_bytes + 1)) "$C/in/all" | head -c $((2 * M)) > "$C/in/code"
+[ "$(size "$C/in/code")" -gt 0 ] || bad "no code left for the code corpus ($all bytes of .c/.h)"
 
 # ---- 1. round trip, ours and the CLI ----
 for f in "$C"/gen/random "$C"/gen/zeros "$C"/gen/ints "$C"/gen/runs "$C"/gen/tokens "$C"/gen/docs \

@@ -3,11 +3,16 @@
 # Ingot: exact (lossless) model file compression. Build products go to ingot/build/.
 #   make -C ingot          CLI + tests
 #   make -C ingot test     run the test suites
+#   make -C ingot MARCH=x86-64-v2 test                    the target-board baseline (no AVX)
+#   make -C ingot RUN="qemu-x86_64 -cpu Nehalem" test     each C test under a launcher (CI)
 CC ?= clang
+MARCH ?=
+RUN ?=
 ROOT := ..
 B := build
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror -pedantic -Wshadow -Wstrict-prototypes \
-          -Wformat=2 -I$(ROOT) -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE
+          -Wformat=2 -I$(ROOT) -D_DARWIN_C_SOURCE -D_DEFAULT_SOURCE \
+          $(if $(MARCH),-march=$(MARCH))
 LDLIBS := -lm -lpthread
 
 CORE_SRC := core/ingot_error.c core/ingot_hash.c core/ingot_parallel.c core/ingot_rans.c \
@@ -295,44 +300,44 @@ $(B)/bench_ingot_plain_blocks: tests/bench_ingot_plain_blocks.c $(LIB_SRC) $(HEA
 
 test: $(TESTS) $(B)/ingot $(B)/test_its_zstd $(B)/test_its_container $(B)/test_its_shard_rw \
       $(B)/test_its_enc $(B)/test_its_enc_fast $(B)/test_its_enc_dict $(B)/test_its_enc_high
-	./$(B)/test_its_zstd
-	./$(B)/test_its_enc tests/data
-	./$(B)/test_its_enc_fast tests/data
+	$(RUN) ./$(B)/test_its_zstd
+	$(RUN) ./$(B)/test_its_enc tests/data
+	$(RUN) ./$(B)/test_its_enc_fast tests/data
 	mkdir -p $(B)/its2_work
-	./$(B)/test_its_enc_dict tests/data $(B)/its2_work
-	./$(B)/test_its_enc_high tests/data
-	./$(B)/test_its_container tests/data $(B)/its2_work
-	./$(B)/test_its_shard_rw tests/data $(B)/its2_work
-	./$(B)/test_ingot_rans
-	./$(B)/test_ingot_codec
-	./$(B)/test_ingot_container
-	./$(B)/test_ingot_red
-	./$(B)/test_ingot_quant
-	./$(B)/test_ingot_rows
-	./$(B)/test_ingot_exact
-	./$(B)/test_ingot_stream
-	./$(B)/test_ingot_given
-	./$(B)/test_ingot_given_red red
-	./$(B)/test_ingot_grid
-	./$(B)/test_ingot_grid_red1 red
-	./$(B)/test_ingot_grid_red2 red
-	./$(B)/test_ingot_grid_red3 red
-	./$(B)/test_ingot_kquant
-	./$(B)/test_ingot_predict
-	./$(B)/test_ingot_predict_O0 contexts
-	./$(B)/test_ingot_match
-	./$(B)/test_ingot_match_O0 contexts
-	./$(B)/test_ingot_roles
-	./$(B)/test_ingot_header
-	./$(B)/test_ingot_match_search
-	./$(B)/test_ingot_sha256
-	./$(B)/test_ingot_sha256_portable
-	./$(B)/test_ingot_parallel
-	./$(B)/test_ingot_cuda_reference
-	./$(B)/test_ingot_cuda_walk
-	! ./$(B)/test_ingot_cuda_walk_red > $(B)/test_ingot_cuda_walk_red.txt 2>&1
-	./$(B)/test_ingot_q80r_ref
-	! ./$(B)/test_ingot_q80r_ref_red > $(B)/test_ingot_q80r_ref_red.txt 2>&1
+	$(RUN) ./$(B)/test_its_enc_dict tests/data $(B)/its2_work
+	$(RUN) ./$(B)/test_its_enc_high tests/data
+	$(RUN) ./$(B)/test_its_container tests/data $(B)/its2_work
+	$(RUN) ./$(B)/test_its_shard_rw tests/data $(B)/its2_work
+	$(RUN) ./$(B)/test_ingot_rans
+	$(RUN) ./$(B)/test_ingot_codec
+	$(RUN) ./$(B)/test_ingot_container
+	$(RUN) ./$(B)/test_ingot_red
+	$(RUN) ./$(B)/test_ingot_quant
+	$(RUN) ./$(B)/test_ingot_rows
+	$(RUN) ./$(B)/test_ingot_exact
+	$(RUN) ./$(B)/test_ingot_stream
+	$(RUN) ./$(B)/test_ingot_given
+	$(RUN) ./$(B)/test_ingot_given_red red
+	$(RUN) ./$(B)/test_ingot_grid
+	$(RUN) ./$(B)/test_ingot_grid_red1 red
+	$(RUN) ./$(B)/test_ingot_grid_red2 red
+	$(RUN) ./$(B)/test_ingot_grid_red3 red
+	$(RUN) ./$(B)/test_ingot_kquant
+	$(RUN) ./$(B)/test_ingot_predict
+	$(RUN) ./$(B)/test_ingot_predict_O0 contexts
+	$(RUN) ./$(B)/test_ingot_match
+	$(RUN) ./$(B)/test_ingot_match_O0 contexts
+	$(RUN) ./$(B)/test_ingot_roles
+	$(RUN) ./$(B)/test_ingot_header
+	$(RUN) ./$(B)/test_ingot_match_search
+	$(RUN) ./$(B)/test_ingot_sha256
+	$(RUN) ./$(B)/test_ingot_sha256_portable
+	$(RUN) ./$(B)/test_ingot_parallel
+	$(RUN) ./$(B)/test_ingot_cuda_reference
+	$(RUN) ./$(B)/test_ingot_cuda_walk
+	! $(RUN) ./$(B)/test_ingot_cuda_walk_red > $(B)/test_ingot_cuda_walk_red.txt 2>&1
+	$(RUN) ./$(B)/test_ingot_q80r_ref
+	! $(RUN) ./$(B)/test_ingot_q80r_ref_red > $(B)/test_ingot_q80r_ref_red.txt 2>&1
 	./tests/test_ingot_cli.sh
 
 clean:

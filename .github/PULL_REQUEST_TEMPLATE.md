@@ -15,3 +15,5 @@ Untested? Say so. -->
 - [ ] Every commit signed off (`git commit -s`): `./scripts/check-dco.sh`
 - [ ] `make test` passes; zero warnings under `-Wall -Wextra`
 - [ ] New files carry the SPDX pair and the `@file` header block
+- [ ] Touches `ingot/cuda/` or `ingot/codec/`: `ingot/scripts/gpu_check.sh` ran on a K80 die at the
+      PR head (job id and `result.txt` in the body), or this PR touches neither

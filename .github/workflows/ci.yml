@@ -1,0 +1,128 @@
+name: ci
+
+# Build and test on every push and pull request. Every job runs on its own; one failing does not
+# stop the others. All builds use -Werror (ingot/Makefile), so a new warning fails the job.
+#   linux-gcc15      gcc 15
+#   linux-x86-64-v2  gcc 15, -march=x86-64-v2, tests on a no-AVX CPU model (qemu Nehalem)
+#   linux-clang      clang
+#   macos            Apple clang (arm64; both SHA-256 paths)
+#   sanitizers       ASan + UBSan and TSan suites
+#   oracles          IngotTS against the zstd CLI (the ingot CLI checks run at the end of make test)
+#   fuzz-build       every libFuzzer harness built and run for 60 s
+# No GPU here: the CUDA host code (reference, walk, must-fail walk) is in make test; the kernels
+# run on a K80 through ingot/scripts/gpu_check.sh.
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-gcc15:
+    runs-on: ubuntu-latest
+    container: gcc:15
+    steps:
+      - uses: actions/checkout@v5
+      - name: make test (gcc 15)
+        run: |
+          gcc --version | head -1
+          make -j2 CC=gcc test
+
+  linux-x86-64-v2:
+    runs-on: ubuntu-latest
+    container: gcc:15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install qemu-user
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends qemu-user
+      - name: Prove the CPU model has no AVX
+        run: scripts/check-no-avx-cpu.sh "qemu-x86_64 -cpu Nehalem" gcc
+      - name: Build (gcc 15, x86-64-v2)
+        run: make -j2 CC=gcc MARCH=x86-64-v2 all
+      # The CLI checks call build/ingot by path: run it through the same CPU model.
+      - name: Wrap the CLI in the no-AVX CPU
+        run: |
+          mv ingot/build/ingot ingot/build/ingot.bin
+          printf '#!/bin/sh\nexec qemu-x86_64 -cpu Nehalem "$(dirname "$0")/ingot.bin" "$@"\n' > ingot/build/ingot
+          chmod +x ingot/build/ingot
+      - name: make test on the no-AVX CPU
+        run: make -j2 CC=gcc MARCH=x86-64-v2 RUN="qemu-x86_64 -cpu Nehalem" test
+
+  linux-clang:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: make test (clang)
+        run: |
+          clang --version | head -1
+          make -j2 CC=clang test
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: make test (Apple clang)
+        run: |
+          clang --version | head -1
+          make -j3 CC=clang test
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install zstd
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zstd
+      # TSan maps fixed ranges; the runner's default mmap ASLR entropy breaks it.
+      - name: Lower mmap ASLR entropy for TSan
+        run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: ASan + UBSan
+        run: |
+          make -C ingot CC=clang its-test
+          make -C ingot CC=clang parallel-asan grid-asan its-asan its2-asan
+      - name: TSan
+        if: success() || failure()
+        run: make -C ingot CC=clang parallel-tsan its2-tsan
+
+  oracles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install zstd
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zstd
+      - name: IngotTS against the zstd CLI
+        run: |
+          zstd --version
+          make -C ingot -j2 CC=gcc its-test its2-test its-enc-test
+
+  fuzz-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build every libFuzzer harness
+        run: |
+          clang --version | head -1
+          make -C ingot FUZZ_CC=clang build/fuzz_its_zstd build/fuzz_its_shard build/fuzz_its_enc \
+              build/fuzz_ingot_header build/fuzz_ingot_grid
+      - name: Run each for 60 s
+        run: |
+          cd ingot
+          for f in build/fuzz_its_zstd build/fuzz_its_shard build/fuzz_its_enc \
+                   build/fuzz_ingot_header build/fuzz_ingot_grid; do
+            mkdir -p "build/corpus/${f##*/}"
+            "$f" -max_total_time=60 -rss_limit_mb=2048 "build/corpus/${f##*/}"
+          done
+      # A failing input is the reproducer: keep it.
+      - name: Keep crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: |
+            ingot/crash-*
+            ingot/leak-*
+            ingot/timeout-*
+            ingot/oom-*
+          if-no-files-found: ignore
