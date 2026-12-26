@@ -4,7 +4,8 @@
  * @file   its_shard_write.c
  * @brief  IngotTS open shards: create (header), append frames at the end only, seal (index +
  *         footer), and reopen after a crash (walk every frame, truncate at the first torn or
- *         failing one).  No byte before the end is ever rewritten.
+ *         failing one).  No byte before the end is ever rewritten.  Every file call goes through
+ *         the writer's its_io.
  *
  * @status Active
  * @issues None
@@ -16,11 +17,9 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 struct its_wshard {
+    const its_io   *io;
     int             fd;
     int             broken;      /* a failed write or sync: no more appends */
     const its_dict *dict;
@@ -33,15 +32,15 @@ struct its_wshard {
     size_t          scratch_cap;
 };
 
-static int write_all(int fd, const void *buf_, size_t len, uint64_t off)
+static int write_all(const its_io *io, int fd, const void *buf_, size_t len, uint64_t off)
 {
     const uint8_t *buf = buf_;
 
     while (len) {
-        ssize_t n = pwrite(fd, buf, len, (off_t)off);
-        if (n < 0 && errno == EINTR)
+        int64_t n = ITS_IO(io, pwrite, fd, buf, len, off);
+        if (n == -EINTR)
             continue;
-        if (n <= 0)
+        if (n <= 0 || (uint64_t)n > len)
             return ITS_EIO;
         buf += n;
         len -= (size_t)n;
@@ -50,17 +49,18 @@ static int write_all(int fd, const void *buf_, size_t len, uint64_t off)
     return 0;
 }
 
-static int sync_data(int fd)
+static int sync_full(const its_io *io, int fd)
 {
-#if defined(__APPLE__)
-    return fsync(fd) == 0 ? 0 : ITS_EIO;   /* no fdatasync declared on macOS */
-#else
-    return fdatasync(fd) == 0 ? 0 : ITS_EIO;
-#endif
+    return ITS_IO(io, fsync, fd) < 0 ? ITS_EIO : 0;
+}
+
+static int sync_data(const its_io *io, int fd)
+{
+    return ITS_IO(io, fdatasync, fd) < 0 ? ITS_EIO : 0;
 }
 
 /* fsync the directory holding path, so a new file's name survives a crash. */
-static int sync_dir(const char *path)
+static int sync_dir(const its_io *io, const char *path)
 {
     const char *slash = strrchr(path, '/');
     char dir[4096];
@@ -76,11 +76,15 @@ static int sync_dir(const char *path)
         memcpy(dir, path, n);
         dir[n] = 0;
     }
-    fd = open(dir, O_RDONLY);
+    fd = ITS_IO(io, open, dir, O_RDONLY, 0);
     if (fd < 0)
         return ITS_EIO;
-    rc = fsync(fd) == 0 ? 0 : ITS_EIO;
-    close(fd);
+#ifdef ITS_IO_RED_BYPASS
+    rc = sync_full(its_io_posix(), fd);   /* red build: this one call skips the caller's io */
+#else
+    rc = sync_full(io, fd);
+#endif
+    ITS_IO(io, close, fd);
     return rc;
 }
 
@@ -98,8 +102,8 @@ static int push_entry(its_wshard *w, const its_entry *e)
     return 0;
 }
 
-int its_shard_create(const char *path, int sep, const its_dict *dict, uint32_t block_target,
-                     its_wshard **out)
+int its_shard_create_io(const char *path, int sep, const its_dict *dict, uint32_t block_target,
+                        const its_io *io, its_wshard **out)
 {
     uint8_t hdr[ITS_V2_HEADER_BYTES];
     its_wshard *w = NULL;
@@ -108,23 +112,26 @@ int its_shard_create(const char *path, int sep, const its_dict *dict, uint32_t b
     if (!out)
         return ITS_EARG;
     *out = NULL;
-    if (!path || sep < 0 || sep > ITS_SEP_NONE)
+    io = its_io_pick(io);
+    if (!path || !io || sep < 0 || sep > ITS_SEP_NONE)
         return ITS_EARG;
     w = calloc(1, sizeof(*w));
     if (!w)
         return ITS_ENOMEM;
-    w->fd = open(path, O_RDWR | O_CREAT | O_EXCL, 0644);
+    w->io = io;
+    w->fd = ITS_IO(io, open, path, O_RDWR | O_CREAT | O_EXCL, 0644);
     if (w->fd < 0) {
         free(w);
         return ITS_EIO;
     }
     its_header_init(&w->h, sep, dict, block_target);
     its_header_encode(&w->h, hdr);
-    rc = write_all(w->fd, hdr, sizeof(hdr), 0);
-    rc = rc ? rc : fsync(w->fd) == 0 ? sync_dir(path) : ITS_EIO;
+    rc = write_all(io, w->fd, hdr, sizeof(hdr), 0);
+    rc = rc ? rc : sync_full(io, w->fd);
+    rc = rc ? rc : sync_dir(io, path);
     if (rc) {
-        close(w->fd);
-        unlink(path);   /* ours, and only a partial header */
+        ITS_IO(io, close, w->fd);
+        ITS_IO(io, unlink, path);   /* ours, and only a partial header */
         free(w);
         return rc;
     }
@@ -132,6 +139,12 @@ int its_shard_create(const char *path, int sep, const its_dict *dict, uint32_t b
     w->end = ITS_V2_HEADER_BYTES;
     *out = w;
     return 0;
+}
+
+int its_shard_create(const char *path, int sep, const its_dict *dict, uint32_t block_target,
+                     its_wshard **out)
+{
+    return its_shard_create_io(path, sep, dict, block_target, NULL, out);
 }
 
 int its_shard_append(its_wshard *w, const void *frame, size_t csize, uint32_t usize,
@@ -155,13 +168,13 @@ int its_shard_append(its_wshard *w, const void *frame, size_t csize, uint32_t us
     e.ndocs = ndocs;
     if ((rc = push_entry(w, &e)) != 0)
         return rc;
-    rc = write_all(w->fd, frame, csize, w->end);
+    rc = write_all(w->io, w->fd, frame, csize, w->end);
     if (!rc && sync == ITS_SYNC_DATA)
-        rc = sync_data(w->fd);
+        rc = sync_data(w->io, w->fd);
     if (rc) {
         w->n--;
         w->broken = 1;
-        if (ftruncate(w->fd, (off_t)w->end) != 0)
+        if (ITS_IO(w->io, ftruncate, w->fd, w->end) < 0)
             return ITS_EIO;   /* the torn frame stays; reopen drops it */
         return rc;
     }
@@ -208,7 +221,7 @@ int its_shard_sync(its_wshard *w)
 {
     if (!w)
         return ITS_EARG;
-    return sync_data(w->fd);
+    return sync_data(w->io, w->fd);
 }
 
 static void wshard_free(its_wshard *w)
@@ -242,12 +255,12 @@ int its_shard_seal(its_wshard *w)
         memcpy(f.dict_sha256, w->h.dict_sha256, 32);
         f.index_xxh64 = its_xxh64(tail, index_len, 0);
         its_footer_encode(&f, tail + index_len);
-        rc = write_all(w->fd, tail, index_len + ITS_V2_FOOTER_BYTES, w->end);
-        rc = rc ? rc : fsync(w->fd) == 0 ? 0 : ITS_EIO;
-        if (rc && ftruncate(w->fd, (off_t)w->end) != 0)
+        rc = write_all(w->io, w->fd, tail, index_len + ITS_V2_FOOTER_BYTES, w->end);
+        rc = rc ? rc : sync_full(w->io, w->fd);
+        if (rc && ITS_IO(w->io, ftruncate, w->fd, w->end) < 0)
             rc = ITS_EIO;   /* a partial seal; reopen drops it */
     }
-    if (close(w->fd) != 0 && !rc)
+    if (ITS_IO(w->io, close, w->fd) < 0 && !rc)
         rc = ITS_EIO;
     free(tail);
     wshard_free(w);
@@ -258,7 +271,7 @@ void its_shard_abandon(its_wshard *w)
 {
     if (!w)
         return;
-    close(w->fd);
+    ITS_IO(w->io, close, w->fd);
     wshard_free(w);
 }
 
@@ -274,18 +287,21 @@ static int reopen_dict_check(const its_header *h, const its_dict *dict)
 /* Check and walk the mapped file; on success w holds the good frames and *len_out the file size. */
 static int reopen_scan(its_wshard *w, const its_dict *dict, size_t *len_out)
 {
-    struct stat st;
     its_zstd_ctx *dctx = NULL;
     uint8_t *scratch = NULL;
-    void *map = MAP_FAILED;
+    const void *mapped = NULL;
+    const uint8_t *map = NULL;
+    uint64_t size = 0;
     int rc = 0;
 
-    if (fstat(w->fd, &st) != 0 || st.st_size <= 0)
-        return ITS_EHEADER;
-    *len_out = (size_t)st.st_size;
-    map = mmap(NULL, *len_out, PROT_READ, MAP_SHARED, w->fd, 0);
-    if (map == MAP_FAILED)
+    if (ITS_IO(w->io, fsize, w->fd, &size) < 0 || (uint64_t)(size_t)size != size)
         return ITS_EIO;
+    if (size == 0)
+        return ITS_EHEADER;
+    *len_out = (size_t)size;
+    if (ITS_IO(w->io, mmap_ro, w->fd, *len_out, &mapped) < 0)
+        return ITS_EIO;
+    map = mapped;
     rc = its_header_parse(map, *len_out, &w->h);
     if (!rc && w->h.major != 2)
         rc = ITS_EVERSION;   /* v1 shards are sealed, never appended */
@@ -300,13 +316,14 @@ static int reopen_scan(its_wshard *w, const its_dict *dict, size_t *len_out)
                                              &w->n, &w->end)
                              : ITS_ENOMEM;
     }
-    munmap(map, *len_out);
+    ITS_IO(w->io, munmap, mapped, *len_out);
     its_zstd_ctx_free(dctx);
     free(scratch);
     return rc;
 }
 
-int its_shard_reopen(const char *path, const its_dict *dict, its_wshard **out, its_recovery *rep)
+int its_shard_reopen_io(const char *path, const its_dict *dict, const its_io *io, its_wshard **out,
+                        its_recovery *rep)
 {
     its_wshard *w = NULL;
     size_t len = 0;
@@ -315,18 +332,20 @@ int its_shard_reopen(const char *path, const its_dict *dict, its_wshard **out, i
     if (!out)
         return ITS_EARG;
     *out = NULL;
-    if (!path)
+    io = its_io_pick(io);
+    if (!path || !io)
         return ITS_EARG;
     w = calloc(1, sizeof(*w));
     if (!w)
         return ITS_ENOMEM;
-    w->fd = open(path, O_RDWR);
+    w->io = io;
+    w->fd = ITS_IO(io, open, path, O_RDWR, 0);
     rc = w->fd < 0 ? ITS_EIO : reopen_scan(w, dict, &len);
     if (!rc && w->end < len)
-        rc = ftruncate(w->fd, (off_t)w->end) == 0 && fsync(w->fd) == 0 ? 0 : ITS_EIO;
+        rc = ITS_IO(io, ftruncate, w->fd, w->end) < 0 ? ITS_EIO : sync_full(io, w->fd);
     if (rc) {
         if (w->fd >= 0)
-            close(w->fd);
+            ITS_IO(io, close, w->fd);
         wshard_free(w);
         return rc;
     }
@@ -343,4 +362,9 @@ int its_shard_reopen(const char *path, const its_dict *dict, its_wshard **out, i
     }
     *out = w;
     return 0;
+}
+
+int its_shard_reopen(const char *path, const its_dict *dict, its_wshard **out, its_recovery *rep)
+{
+    return its_shard_reopen_io(path, dict, NULL, out, rep);
 }

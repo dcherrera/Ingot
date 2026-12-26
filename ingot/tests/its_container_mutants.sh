@@ -38,7 +38,7 @@ its_sha256.c@tail_len = rest < 56 ? 64 : 128@tail_len = rest < 55 ? 64 : 128'
 
 SRC="$M/root/ingot/ingotts/its_sha256.c $M/root/ingot/ingotts/its_container_format.c
      $M/root/ingot/ingotts/its_dict.c $M/root/ingot/ingotts/its_enc.c $M/root/ingot/ingotts/its_block.c
-     $M/root/ingot/ingotts/its_shard_read.c $M/root/ingot/ingotts/its_shard_write.c
+     $M/root/ingot/ingotts/its_shard_read.c $M/root/ingot/ingotts/its_shard_write.c $M/root/ingot/ingotts/its_io.c
      $M/root/ingot/ingotts/its_zstd_frame.c $M/root/ingot/ingotts/its_zstd_entropy.c
      $M/root/ingot/ingotts/its_zstd_literals.c $M/root/ingot/ingotts/its_zstd_seq.c
      $M/root/ingot/ingotts/its_xxh64.c"

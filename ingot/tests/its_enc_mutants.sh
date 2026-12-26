@@ -87,7 +87,7 @@ SRC="$M/root/ingot/ingotts/its_sha256.c $M/root/ingot/ingotts/its_container_form
      $M/root/ingot/ingotts/its_enc_block.c $M/root/ingot/ingotts/its_enc_fast.c
      $M/root/ingot/ingotts/its_enc_dict.c $M/root/ingot/ingotts/its_enc_sais.c
      $M/root/ingot/ingotts/its_enc_price.c $M/root/ingot/ingotts/its_enc_high.c
-     $M/root/ingot/ingotts/its_shard_read.c
+     $M/root/ingot/ingotts/its_shard_read.c $M/root/ingot/ingotts/its_io.c
      $M/root/ingot/ingotts/its_shard_write.c $M/root/ingot/ingotts/its_zstd_frame.c $M/root/ingot/ingotts/its_zstd_entropy.c
      $M/root/ingot/ingotts/its_zstd_literals.c $M/root/ingot/ingotts/its_xxh64.c"
 SEQ="$M/root/ingot/ingotts/its_zstd_seq.c"
