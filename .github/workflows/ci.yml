@@ -7,7 +7,7 @@ name: ci
 #   linux-clang      clang
 #   macos            Apple clang (arm64; both SHA-256 paths)
 #   sanitizers       ASan + UBSan and TSan suites
-#   oracles          IngotTS against the zstd CLI, and the CLI checks
+#   oracles          IngotTS against the zstd CLI (the ingot CLI checks run at the end of make test)
 #   fuzz-build       every libFuzzer harness built and run for 60 s
 # No GPU here: the CUDA host code (reference, walk, must-fail walk) is in make test; the kernels
 # run on a K80 through ingot/scripts/gpu_check.sh.
@@ -96,11 +96,6 @@ jobs:
         run: |
           zstd --version
           make -C ingot -j2 CC=gcc its-test its2-test its-enc-test
-      - name: CLI checks
-        if: success() || failure()
-        run: |
-          make -C ingot -j2 CC=gcc build/ingot build/test_ingot_container
-          cd ingot && ./build/test_ingot_container && ./tests/test_ingot_cli.sh
 
   fuzz-build:
     runs-on: ubuntu-latest
@@ -119,3 +114,15 @@ jobs:
             mkdir -p "build/corpus/${f##*/}"
             "$f" -max_total_time=60 -rss_limit_mb=2048 "build/corpus/${f##*/}"
           done
+      # A failing input is the reproducer: keep it.
+      - name: Keep crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: |
+            ingot/crash-*
+            ingot/leak-*
+            ingot/timeout-*
+            ingot/oom-*
+          if-no-files-found: ignore

@@ -577,10 +577,12 @@ int ingot_qtensor_decoder_open(ingot_mode mode, ingot_dtype dtype, uint64_t rows
     if (!rc && shape_init(mode, dtype, rows, cols, group_rows,
                           mode == INGOT_MODE_QUANT_GRID ? &grid : NULL, s))
         rc = -INGOT_EFORMAT;
-    if (!rc)
+    if (!rc) {
         s->grid.t = grid_t; /* owned by the decoder from here */
-    else
+    } else {
         free(grid_t);
+        s->grid.t = NULL; /* shape_init may have copied it before failing */
+    }
     uint32_t want = (s->with_base ? (uint32_t)FLAG_BASE : 0u) |
                     (group_rows ? (uint32_t)FLAG_ROW_ACCESS : 0u);
     if (!rc && (ingot_load_u32(prefix) != s->ggml_type || flags != want ||
