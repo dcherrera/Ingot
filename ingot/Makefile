@@ -213,7 +213,7 @@ $(B)/bench_ingot_source_sha: tests/bench_ingot_source_sha.c $(LIB_SRC) $(HEADERS
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
 
 # Whole-file stream decode into one buffer (a network loader):
-#   build/bench_ingot_stream FILE.ingot [THREADS [REPS]]
+#   build/bench_ingot_stream FILE.ingot [THREADS [REPS [view]]]
 $(B)/bench_ingot_stream: tests/bench_ingot_stream.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
 

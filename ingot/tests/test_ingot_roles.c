@@ -635,7 +635,7 @@ static void test_tiny_3d_next_to_role_is_not_v5(void) {
 typedef struct {
     uint8_t *buf;
     uint64_t cap, seq, observed;
-    int positional, flip_reads, reads;
+    int positional, flip_reads, reads, views, flip_views;
 } mem_out;
 
 static int mem_write(void *ctx, const void *p, size_t n) {
@@ -664,6 +664,7 @@ static int mem_read_back(void *ctx, uint64_t at, void *p, size_t n) {
     if (at > m->cap || n > m->cap - at)
         return -INGOT_EIO;
     memcpy(p, m->buf + at, n);
+    m->reads += !m->flip_reads;
     if (m->flip_reads && n && m->reads++ == 0)
         ((uint8_t *)p)[n / 2] ^= 1;
     return 0;
@@ -696,9 +697,9 @@ static void test_stream_read_back_bounds_memory(void) {
     ASSERT_TRUE(f && fread(source, 1, (size_t)size, f) == (size_t)size);
     if (f)
         fclose(f);
-    mem_out plain = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0};
-    mem_out back = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0};
-    mem_out placed = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0};
+    mem_out plain = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0, 0, 0};
+    mem_out back = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0, 0, 0};
+    mem_out placed = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0, 0, 0};
     ingot_stream_result r_plain, r_back, r_placed;
     ASSERT_INT_EQ(0, stream_to_memory(DIR "/rb.ingot", &plain, 0, 0, &r_plain));
     ASSERT_INT_EQ(0, stream_to_memory(DIR "/rb.ingot", &back, 1, 0, &r_back));
@@ -714,10 +715,10 @@ static void test_stream_read_back_bounds_memory(void) {
     ASSERT_TRUE(r_placed.held_peak <= r_back.held_peak);
     ASSERT_TRUE(r_placed.held_peak <= 1ull * T_E * T_R * T_C * 2); /* one source (layer L-1) */
 
-    mem_out bad = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 1, 0};
+    mem_out bad = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 1, 0, 0, 0};
     ASSERT_INT_EQ(-INGOT_ECORRUPT, stream_to_memory(DIR "/rb.ingot", &bad, 1, 1, NULL));
     ASSERT_TRUE(bad.reads > 0);
-    mem_out lone = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0};
+    mem_out lone = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0, 0, 0};
     ASSERT_INT_EQ(-INGOT_EINVAL, stream_to_memory(DIR "/rb.ingot", &lone, 0, 1, NULL));
     free(source);
     free(plain.buf);
@@ -725,6 +726,57 @@ static void test_stream_read_back_bounds_memory(void) {
     free(placed.buf);
     free(bad.buf);
     free(lone.buf);
+}
+
+/* Output bytes lent in place (read_view); flip_views breaks the contract once: an exponent bit of
+ * the lent bytes is changed in the output. */
+static const void *mem_view(void *ctx, uint64_t at, size_t n) {
+    mem_out *m = ctx;
+    if (at > m->cap || n > m->cap - at)
+        return NULL;
+    m->views++;
+    if (m->flip_views && n && m->views == 1)
+        m->buf[at + (n / 2 | 1)] ^= 0x40;
+    return m->buf + at;
+}
+
+static int stream_in_place(const char *ingot, mem_out *m, int threads) {
+    ingot_input *in = NULL;
+    ingot_stream_options opt = {.threads = threads, .read_back = mem_read_back,
+                                .read_back_ctx = m, .write_at = mem_write_at, .write_at_ctx = m,
+                                .read_view = mem_view, .read_view_ctx = m};
+    m->positional = 1;
+    int rc = ingot_input_open_path(ingot, &in);
+    if (!rc)
+        rc = ingot_stream_decode(in, mem_write, m, &opt, NULL);
+    ingot_input_close(in);
+    return rc;
+}
+
+/* Sources and bytes placed ahead used in place: the same file with no read-back at all, on one
+ * thread and two. A lent source is not hashed again (the caller vouches it is the bytes written);
+ * one that was changed anyway decodes its dependents wrong, which the file SHA-256 catches. */
+static void test_stream_read_view_in_place(void) {
+    ASSERT_INT_EQ(0, write_3d(DIR "/rv.safetensors", 0, T_LAYERS - 1, 0));
+    ASSERT_INT_EQ(0, encode(DIR "/rv.safetensors", DIR "/rv.ingot", 0, 0, NULL));
+    long size = test_file_size(DIR "/rv.safetensors");
+    uint8_t *source = malloc((size_t)size);
+    FILE *f = fopen(DIR "/rv.safetensors", "rb");
+    ASSERT_TRUE(f && fread(source, 1, (size_t)size, f) == (size_t)size);
+    if (f)
+        fclose(f);
+    for (int threads = 1; threads <= 2; threads++) {
+        mem_out m = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0, 0, 0};
+        ASSERT_INT_EQ(0, stream_in_place(DIR "/rv.ingot", &m, threads));
+        ASSERT_TRUE(memcmp(m.buf, source, (size_t)size) == 0);
+        ASSERT_TRUE(m.observed == (uint64_t)size);
+        ASSERT_TRUE(m.views > 0 && m.reads == 0);
+        free(m.buf);
+    }
+    mem_out bad = {calloc(1, (size_t)size), (uint64_t)size, 0, 0, 0, 0, 0, 0, 1};
+    ASSERT_INT_EQ(-INGOT_ECORRUPT, stream_in_place(DIR "/rv.ingot", &bad, 1));
+    free(bad.buf);
+    free(source);
 }
 
 int main(void) {
@@ -742,6 +794,7 @@ int main(void) {
     RUN_TEST(piped_encode_equals_file_encode);
     RUN_TEST(tiny_3d_next_to_role_is_not_v5);
     RUN_TEST(stream_read_back_bounds_memory);
+    RUN_TEST(stream_read_view_in_place);
     TEST_REPORT();
     return __ft_failed > 0 ? 1 : 0;
 }

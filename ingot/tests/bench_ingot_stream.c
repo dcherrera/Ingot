@@ -5,8 +5,9 @@
  * @brief  Whole-file stream decode speed as a network loader runs it: the .ingot is read into
  *         memory first (no disk in the timed part), fed in 64 KiB reads, and rebuilt into one
  *         buffer through write_at / read_back. Checks the rebuilt SHA-256 (the decoder does).
- *   Usage: build/bench_ingot_stream FILE.ingot [THREADS (1) [REPS (1)]]
- *   Out:   one line per rep: threads, source MB, seconds, MB/s of rebuilt output, ingot MB/s
+ *   Usage: build/bench_ingot_stream FILE.ingot [THREADS (1) [REPS (1) [view]]]
+ *          view: sources used in place (read_view) instead of read back
+ *   Out:   one line per rep: threads (view), source MB, seconds, MB/s of rebuilt output, ingot MB/s
  */
 #include <inttypes.h>
 #include <stdio.h>
@@ -61,6 +62,11 @@ static int read_back(void *ctx, uint64_t at, void *buf, size_t n) {
     return 0;
 }
 
+static const void *read_view(void *ctx, uint64_t at, size_t n) {
+    sink *s = ctx;
+    return at <= s->cap && n <= s->cap - at ? s->out + at : NULL;
+}
+
 static int observe(void *ctx, const void *buf, size_t n) {
     (void)ctx;
     (void)buf;
@@ -86,7 +92,7 @@ static uint8_t *read_all(const char *path, size_t *size) {
 }
 
 /* One decode into s (4 GiB of address space, touched only as far as the output goes). */
-static int run(const feed *src, int threads, sink *s, ingot_stream_result *r) {
+static int run(const feed *src, int threads, int view, sink *s, ingot_stream_result *r) {
     feed f = *src;
     ingot_input *in = NULL;
     int rc = ingot_input_open_callback(feed_read, &f, &in);
@@ -94,6 +100,10 @@ static int run(const feed *src, int threads, sink *s, ingot_stream_result *r) {
         return rc;
     ingot_stream_options o = {.threads = threads, .read_back = read_back, .read_back_ctx = s,
                               .write_at = write_at, .write_at_ctx = s};
+    if (view) {
+        o.read_view = read_view;
+        o.read_view_ctx = s;
+    }
     memset(r, 0, sizeof(*r));
     rc = ingot_stream_decode(in, observe, NULL, &o, r);
     ingot_input_close(in);
@@ -102,10 +112,11 @@ static int run(const feed *src, int threads, sink *s, ingot_stream_result *r) {
 
 int main(int argc, char **argv) {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s FILE.ingot [THREADS [REPS]]\n", argv[0]);
+        fprintf(stderr, "usage: %s FILE.ingot [THREADS [REPS [view]]]\n", argv[0]);
         return 2;
     }
     int threads = argc > 2 ? atoi(argv[2]) : 1, reps = argc > 3 ? atoi(argv[3]) : 1;
+    int view = argc > 4 && !strcmp(argv[4], "view");
     feed f = {0};
     f.data = read_all(argv[1], &f.size);
     if (!f.data) {
@@ -118,14 +129,14 @@ int main(int argc, char **argv) {
     for (int k = 0; k < reps; k++) {
         ingot_stream_result r;
         double t0 = now();
-        int rc = run(&f, threads, &s, &r);
+        int rc = run(&f, threads, view, &s, &r);
         double t = now() - t0;
         if (rc) {
             fprintf(stderr, "decode failed: %s\n", ingot_error_name(-rc));
             return 1;
         }
-        printf("threads %d  source %.1f MB  %.2f s  %.1f MB/s rebuilt  %.1f MB/s ingot\n",
-               threads, (double)r.source_bytes / 1e6, t,
+        printf("threads %d%s  source %.1f MB  %.2f s  %.1f MB/s rebuilt  %.1f MB/s ingot\n",
+               threads, view ? " view" : "", (double)r.source_bytes / 1e6, t,
                (double)r.source_bytes / 1e6 / t, (double)f.size / 1e6 / t);
     }
     return 0;
