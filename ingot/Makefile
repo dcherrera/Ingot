@@ -78,7 +78,7 @@ FUZZ_CC ?= /opt/homebrew/opt/llvm/bin/clang -isysroot $(shell xcrun --show-sdk-p
 
 .PHONY: all test clean bench its its-test its-asan its-fuzz parallel-tsan parallel-asan
 .PHONY: its2 its2-test its2-asan its2-tsan its2-fuzz its-enc-test its-enc-fuzz ingot-fuzz grid-asan grid-fuzz
-bench: $(B)/bench_ingot_qtensor $(B)/bench_ingot_plain_blocks $(B)/bench_ingot_reader $(B)/bench_ingot_sha256 $(B)/bench_ingot_match_deps $(B)/bench_ingot_match_speed $(B)/bench_ingot_source_sha
+bench: $(B)/bench_ingot_qtensor $(B)/bench_ingot_plain_blocks $(B)/bench_ingot_reader $(B)/bench_ingot_sha256 $(B)/bench_ingot_match_deps $(B)/bench_ingot_match_speed $(B)/bench_ingot_source_sha $(B)/bench_ingot_stream
 all: $(B)/ingot $(TESTS)
 
 $(B):
@@ -210,6 +210,11 @@ $(B)/test_ingot_%: tests/test_ingot_%.c tests/ingot_test_files.h tests/ingot_wal
 
 # Per-tensor SHA-256 of a .ingot's source file: build/bench_ingot_source_sha FILE.ingot SOURCE [match]
 $(B)/bench_ingot_source_sha: tests/bench_ingot_source_sha.c $(LIB_SRC) $(HEADERS) | $(B)
+	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
+
+# Whole-file stream decode into one buffer (a network loader):
+#   build/bench_ingot_stream FILE.ingot [THREADS [REPS]]
+$(B)/bench_ingot_stream: tests/bench_ingot_stream.c $(LIB_SRC) $(HEADERS) | $(B)
 	$(CC) $(CFLAGS) -o $@ $< $(LIB_SRC) $(LDLIBS)
 
 # CPU match decode speed on a payload-order prefix: build/bench_ingot_match_speed FILE.ingot THREADS
