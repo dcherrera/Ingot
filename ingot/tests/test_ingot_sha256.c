@@ -71,6 +71,8 @@ static void test_long_message_any_split(void) {
 int main(void) {
 #if defined(__ARM_FEATURE_SHA2) && !defined(INGOT_SHA256_PORTABLE)
     printf("  path: ARMv8 SHA-256 instructions\n");
+#elif defined(__SSSE3__) && !defined(INGOT_SHA256_PORTABLE)
+    printf("  path: SSSE3 message schedule, C rounds\n");
 #else
     printf("  path: portable C rounds\n");
 #endif
